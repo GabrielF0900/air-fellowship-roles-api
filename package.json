@@ -4,7 +4,9 @@
   "private": true,
   "description": "API REST de catálogo de locais naturais e urbanos para o desafio AI/R Fellowship — Fase 1.",
   "scripts": {
-    "test": "tsx --test tests/health.test.ts tests/places.use-cases.test.ts tests/weather.use-cases.test.ts tests/places.api.test.ts",
+    "test": "tsx --test tests/health.test.ts tests/open-meteo.service.test.ts tests/places.use-cases.test.ts tests/weather.use-cases.test.ts tests/places.api.test.ts tests/integration/mongo.integration.test.ts",
+    "test:unit": "tsx --test tests/health.test.ts tests/open-meteo.service.test.ts tests/places.use-cases.test.ts tests/weather.use-cases.test.ts tests/places.api.test.ts",
+    "test:integration": "tsx --test tests/integration/mongo.integration.test.ts",
     "seed": "tsx src/shared/database/seed.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
