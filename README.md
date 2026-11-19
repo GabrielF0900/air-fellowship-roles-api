@@ -1,243 +1,387 @@
-# Rolês API
+# Rolês API 🌿
 
-API REST do desafio técnico **AI/R Fellowship — Fase 1**, com entrega prevista para **24/11/2026, às 17h**. O objetivo é construir um catálogo de locais com pegada de natureza, abrangendo ambientes naturais e urbanos, com documentação OpenAPI, persistência geoespacial e integração meteorológica.
+API REST de catálogo e descoberta de locais com conexão com a natureza (ambientes naturais e urbanos) desenvolvida para o desafio técnico **AI/R Fellowship — Fase 1**.
+
+O projeto conta com persistência geoespacial no MongoDB (índice `2dsphere`), algoritmo determinístico de deduplicação, restrições temporais de edição (UTC), integração meteorológica resiliente com a Open-Meteo sob licença CC BY 4.0 (com cache e fallback), documentação interativa OpenAPI 3.1 / Swagger UI, suíte de 18 testes automatizados, coleção Postman pronta para importação e orquestração via Docker Compose.
 
 ---
 
 ## Sumário
 
-- [Visão do Produto](#visão-do-produto)
-- [Tecnologias](#tecnologias)
-- [Arquitetura e Princípios](#arquitetura-e-princípios)
+- [Visão Geral do Produto](#visão-geral-do-produto)
+- [Tecnologias Utilizadas](#tecnologias-utilizadas)
+- [Arquitetura e Princípios (Clean Code & SOLID)](#arquitetura-e-princípios-clean-code--solid)
 - [Regras de Negócio e Funcionalidades (RN-01 a RN-07)](#regras-de-negócio-e-funcionalidades-rn-01-a-rn-07)
   - [RN-01 — Cadastro de Locais](#rn-01--cadastro-de-locais)
-  - [RN-02 — Leitura Pública](#rn-02--leitura-pública)
-  - [RN-03 — Verificação de Duplicidade](#rn-03--verificação-de-duplicidade)
+  - [RN-02 — Leitura Pública com Paginação e Filtros](#rn-02--leitura-pública-com-paginação-e-filtros)
+  - [RN-03 — Prevenção Determinística de Duplicidade](#rn-03--prevenção-determinística-de-duplicidade)
   - [RN-04 — Edição de Locais](#rn-04--edição-de-locais)
-  - [RN-05 — Limite Diário de Edição](#rn-05--limite-diário-de-edição)
-  - [RN-06 — Exclusão de Locais](#rn-06--exclusão-de-locais)
+  - [RN-05 — Limite Diário de Edição (UTC)](#rn-05--limite-diário-de-edição-utc)
+  - [RN-06 — Exclusão Física de Locais](#rn-06--exclusão-física-de-locais)
   - [RN-07 — Previsão Meteorológica e Cache](#rn-07--previsão-meteorológica-e-cache)
-- [Documentação OpenAPI / Swagger UI](#documentação-openapi--swagger-ui)
-- [Configuração Local (Sem Docker Obrigatório)](#configuração-local-sem-docker-obrigatório)
+- [Documentação OpenAPI 3.1 e Swagger UI](#documentação-openapi-31-e-swagger-ui)
+- [Coleção de Testes no Postman](#coleção-de-testes-no-postman)
+- [Interface Visual do Banco (Mongo Express)](#interface-visual-do-banco-mongo-express)
+- [Suíte de Testes Automatizados (18/18 Passando)](#suíte-de-testes-automatizados-1818-passando)
+- [Como Executar o Projeto](#como-executar-o-projeto)
+  - [Opção 1: Via Docker Compose (Recomendado)](#opção-1-via-docker-compose-recomendado)
+  - [Opção 2: Execução Local Direta (Sem Docker)](#opção-2-execução-local-direta-sem-docker)
+- [Carga Inicial de Dados (Seed)](#carga-inicial-de-dados-seed)
 - [Scripts npm](#scripts-npm)
 - [Guia Rápido com cURL (Ciclo Completo)](#guia-rápido-com-curl-ciclo-completo)
-- [Qualidade e Integração Contínua (CI)](#qualidade-e-integração-contínua-ci)
-- [Proposta Futura de Arquitetura AWS](#proposta-futura-de-arquitetura-aws)
+- [Qualidade e CI/CD](#qualidade-e-cicd)
+- [Proposta de Arquitetura em Nuvem (AWS)](#proposta-de-arquitetura-em-nuvem-aws)
 
 ---
 
-## Visão do Produto
+## Visão Geral do Produto
 
-O **Rolês** é um catálogo para quem quer sair de casa e se conectar com a natureza, reunindo desde cachoeiras e trilhas remotas até praças e parques urbanos. Ele representa a primeira etapa de uma futura rede social temática de rolês ao ar livre.
+O **Rolês** é um catálogo para quem busca sair da rotina e se conectar com o ar livre, reunindo desde cachoeiras, picos e trilhas remotas até parques arborizados, praças e jardins botânicos em centros urbanos. A API foi projetada como base sólida para uma futura rede social temática de experiências ao ar livre.
 
-Todo o conteúdo é público nesta versão, entradas de usuários são validadas de forma estrita e determinística, e integrações externas respeitam termos de uso e atribuição.
-
----
-
-## Tecnologias
-
-- **Node.js 22 LTS:** runtime fixado em `.nvmrc` e na CI.
-- **TypeScript 5.9:** tipagem estática rigorosa (`NodeNext` modules).
-- **Express 5:** roteamento HTTP REST.
-- **MongoDB + Driver Oficial:** persistência de documentos, consultas geoespaciais com operador `$geoWithin` / `$centerSphere` e índices `2dsphere` e TTL.
-- **Zod:** validação e coerção de esquemas de entrada e variáveis de ambiente.
-- **Swagger UI Express / OpenAPI 3.1:** documentação interativa dos contratos HTTP.
-- **Open-Meteo Forecast API:** dados meteorológicos sob licença CC BY 4.0 sem necessidade de chaves de API.
-- **Node.js Test Runner + tsx:** suíte de testes automatizados sem dependência de frameworks adicionais.
-- **ESLint, typescript-eslint e Prettier:** padronização e qualidade de código.
+Todo o conteúdo é público nesta versão, validações de entrada são rigorosas e tipadas, regras temporais seguem padrões universais (UTC) e integrações externas respeitam estritamente termos de atribuição e limites de taxa.
 
 ---
 
-## Arquitetura e Princípios
+## Tecnologias Utilizadas
 
-A API é estruturada como um **Monólito Modular em Camadas**, garantindo alta coesão, baixo acoplamento e independência de frameworks conforme os princípios de **Clean Code** e **SOLID**:
+- **Runtime:** [Node.js 22 LTS](https://nodejs.org/) (fixado em `.nvmrc`).
+- **Linguagem:** [TypeScript 5.9](https://www.typescriptlang.org/) com tipagem estrita e módulos ECMAScript nativos (`NodeNext`).
+- **Framework Web:** [Express 5](https://expressjs.com/) para roteamento HTTP REST de alta performance.
+- **Banco de Dados:** [MongoDB](https://www.mongodb.com/) oficial (`mongodb` driver v6) com indexação geoespacial `2dsphere` e índice TTL de expiração automática.
+- **Validação de Dados:** [Zod 3](https://zod.dev/) para validação estrita de esquemas em tempo de execução e parsing lazy de variáveis de ambiente.
+- **Documentação de API:** [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) e [Swagger UI Express](https://github.com/scottie1984/swagger-ui-express).
+- **Provedor Meteorológico:** [Open-Meteo Forecast API](https://open-meteo.com/) (sob licença livre CC BY 4.0).
+- **Testes Automatizados:** Test Runner nativo do Node.js (`node:test`) integrado ao [tsx](https://github.com/privatenumber/tsx).
+- **Padronização e Qualidade:** [ESLint 9](https://eslint.org/), [typescript-eslint](https://typescript-eslint.io/) e [Prettier](https://prettier.io/).
+- **Containerização:** [Docker](https://www.docker.com/) multi-stage build e [Docker Compose](https://docs.docker.com/compose/) com MongoDB e Mongo Express.
+
+---
+
+## Arquitetura e Princípios (Clean Code & SOLID)
+
+A aplicação adota a arquitetura de **Monólito Modular em Camadas**, desacoplando totalmente o domínio das regras de transporte (HTTP) e de persistência (MongoDB):
 
 ```text
 src/
-├── config/                  # Validação de variáveis de ambiente com Zod
+├── config/                  # Parsing e validação com Zod das variáveis de ambiente (Proxy lazy)
 │   └── env.ts
-├── shared/                  # Utilitários compartilhados, erros e banco
-│   ├── database/            # Conexão e cliente MongoDB singleton
+├── shared/                  # Módulos transversais compartilhados
+│   ├── database/            # Singleton MongoClient e script de Seed demo
 │   ├── errors/              # Hierarquia tipada AppError (400, 404, 409, 422, 502)
-│   └── middlewares/         # Middleware global de tratamento de erros
+│   └── middlewares/         # Middleware global de captura e formatação de erros
 ├── modules/
-│   ├── places/              # Módulo do Catálogo de Locais
-│   │   ├── domain/          # Entidades, tipos e regras de compatibilidade
-│   │   ├── application/     # Casos de uso e portas de repositório (DIP)
-│   │   ├── infrastructure/  # Repositório MongoDB com consultas geoespaciais
-│   │   └── presentation/    # Controladores, esquemas Zod e rotas HTTP
-│   └── weather/             # Módulo Meteorológico
-│       ├── domain/          # Modelagem de dados da previsão
-│       ├── application/     # Caso de uso e portas de serviço e cache (DIP)
-│       ├── infrastructure/  # Cliente Open-Meteo e repositório de cache com TTL
-│       └── presentation/    # Controlador de clima
-├── docs/                    # Especificação completa OpenAPI 3.1
+│   ├── places/              # Módulo do Catálogo de Locais (RN-01 a RN-06)
+│   │   ├── domain/          # Entidades, tipos GeoJSON, enums e matriz de compatibilidade
+│   │   ├── application/     # Casos de uso (Create, GetById, List, Update, Delete) e Portas (DIP)
+│   │   │   └── ports/       # Interface PlaceRepository
+│   │   ├── infrastructure/  # Repositório MongoDB com consultas geoespaciais ($geoWithin)
+│   │   └── presentation/    # Schemas Zod, PlaceController e placesRouter
+│   └── weather/             # Módulo Meteorológico (RN-07)
+│       ├── domain/          # Modelagem de dados da previsão do tempo
+│       ├── application/     # Caso de uso GetWeatherForecastUseCase e Portas (DIP)
+│       │   └── ports/       # Interfaces WeatherService e WeatherCacheRepository
+│       ├── infrastructure/  # Cliente Open-Meteo e repositório de cache com índice TTL
+│       └── presentation/    # WeatherController
+├── docs/                    # Especificação OpenAPI 3.1 completa
 │   └── openapi.ts
-├── app.ts                   # Configuração e inicialização dos middlewares do Express
-└── server.ts                # Inicialização do servidor HTTP e graceful shutdown
+├── app.ts                   # Configuração dos middlewares Express, Swagger UI e rotas
+└── server.ts                # Inicialização do servidor HTTP e tratamento de graceful shutdown
 ```
 
-### Aplicação dos Princípios SOLID
+### Princípios SOLID Aplicados
 
-- **SRP (Single Responsibility Principle):** Cada caso de uso (`CreatePlaceUseCase`, `UpdatePlaceUseCase`, etc.) possui uma responsabilidade única. Repositórios lidam estritamente com persistência. Controladores apenas intermediam HTTP e casos de uso.
-- **OCP (Open/Closed Principle):** Módulos e esquemas são abertos para extensão (ex.: inclusão de novas categorias ou novos adaptadores de clima) sem modificação do núcleo do domínio.
-- **LSP (Liskov Substitution Principle):** Os repositórios e serviços implementam estritamente as interfaces (`PlaceRepository`, `WeatherService`, `WeatherCacheRepository`), podendo ser substituídos por implementações em memória para testes com total fidelidade.
-- **ISP (Interface Segregation Principle):** Interfaces pequenas, focadas e sem métodos supérfluos (`WeatherService`, `WeatherCacheRepository`, `PlaceRepository`).
-- **DIP (Dependency Inversion Principle):** Casos de uso dependem de abstrações (interfaces/portas) injetadas via construtor, nunca diretamente do driver do MongoDB ou de chamadas HTTP concretas.
+- **SRP (Single Responsibility Principle):** Cada caso de uso é isolado em seu próprio arquivo (`CreatePlaceUseCase`, `UpdatePlaceUseCase`, etc.), possuindo apenas uma razão para mudar.
+- **OCP (Open/Closed Principle):** Novas categorias de locais ou novos adaptadores de previsão do tempo podem ser adicionados sem alterar os casos de uso existentes.
+- **LSP (Liskov Substitution Principle):** Repositórios em memória (`InMemoryPlaceRepository`, `InMemoryWeatherCache`) implementam 100% das interfaces do domínio e são intercambiáveis nos testes automatizados sem mocks frágeis.
+- **ISP (Interface Segregation Principle):** Interfaces segregadas e enxutas (`PlaceRepository`, `WeatherService`, `WeatherCacheRepository`), expondo somente os métodos necessários para a camada de aplicação.
+- **DIP (Dependency Inversion Principle):** Casos de uso dependem unicamente de abstrações (interfaces/portas) injetadas no construtor, nunca de implementações concretas de banco ou de clientes HTTP.
 
 ---
 
 ## Regras de Negócio e Funcionalidades (RN-01 a RN-07)
 
-Todas as regras de negócio especificadas no levantamento oficial da AI/R estão **100% implementadas e validadas por testes automatizados**:
+Todas as 7 regras de negócio da especificação oficial da AI/R estão **100% implementadas, testadas e validadas**:
 
-| Regra     | Descrição                                                              | Prioridade         | Estado           |
-| --------- | ---------------------------------------------------------------------- | ------------------ | ---------------- |
-| **RN-01** | Cadastro de locais com categoria, ambiente e coordenadas GeoJSON       | Obrigatória (P0)   | **Implementada** |
-| **RN-02** | Leitura pública (listagem paginada, filtros e detalhe por ID)          | Opcional (P1 - 1º) | **Implementada** |
-| **RN-03** | Prevenção determinística de duplicidade (raio 100 m e nome semelhante) | Opcional (P1 - 2º) | **Implementada** |
-| **RN-04** | Edição de locais com validação e identificador imutável                | Opcional (P1 - 3º) | **Implementada** |
-| **RN-05** | Limite de no máximo 1 edição por local por dia (UTC)                   | Opcional (P1 - 4º) | **Implementada** |
-| **RN-06** | Exclusão física (_hard delete_) de locais                              | Opcional (P1 - 5º) | **Implementada** |
-| **RN-07** | Previsão do tempo Open-Meteo, atribuição CC BY 4.0 e cache com TTL     | Opcional (P1 - 6º) | **Implementada** |
+| Regra     | Nome                     | Descrição                                                                                                                   |   Status    |
+| :-------- | :----------------------- | :-------------------------------------------------------------------------------------------------------------------------- | :---------: |
+| **RN-01** | Cadastro de Locais       | Nome, categoria, ambiente compatível, descrição curta e GeoJSON Point `[lon, lat]` com índice `2dsphere`.                   | ✅ **100%** |
+| **RN-02** | Leitura Pública          | Listagem paginada (`page`, `limit`), filtros por categoria e ambiente, e busca individual por ID.                           | ✅ **100%** |
+| **RN-03** | Prevenção de Duplicidade | Rejeição determinística por proximidade $\le 100\text{ m}$ e nome semelhante na mesma categoria (HTTP 409).                 | ✅ **100%** |
+| **RN-04** | Edição de Locais         | Atualização de campos permitidos mantendo regras de validação da RN-01 e identificador imutável.                            | ✅ **100%** |
+| **RN-05** | Limite Diário de Edição  | No máximo 1 edição por local por dia em **UTC**. Segunda tentativa no mesmo dia retorna HTTP 400.                           | ✅ **100%** |
+| **RN-06** | Exclusão de Locais       | Remoção física definitiva (_hard delete_) do documento no banco, retornando HTTP 204 No Content.                            | ✅ **100%** |
+| **RN-07** | Previsão do Tempo        | Integração com Open-Meteo, cache de 1 hora por coordenadas arredondadas (2 casas), créditos CC BY 4.0 e HTTP 502 em falhas. | ✅ **100%** |
 
 ---
 
 ### RN-01 — Cadastro de Locais
 
-- **Campos obrigatórios:** `name` (3 a 100 caracteres), `category`, `environment`, `lat` (-90 a 90), `lon` (-180 a 180) e `shortDescription` (10 a 500 caracteres, aceitando também `description`).
-- **Compatibilidade Categoria ↔ Ambiente:**
+- **Campos:** `name` (3 a 100 caracteres), `category`, `environment`, `lat` (-90 a 90), `lon` (-180 a 180) e `shortDescription` (10 a 500 caracteres, aceitando também `description`).
+- **Matriz de Compatibilidade Categoria ↔ Ambiente:**
   - `nature` apenas: `trail` (Trilha), `waterfall` (Cachoeira), `peak` (Pico), `camp_site` (Camping).
-  - `nature` ou `urban`: `viewpoint` (Mirante), `beach` (Praia), `nature_reserve` (Reserva), `lake` (Lago/Lagoa).
+  - `nature` ou `urban`: `viewpoint` (Mirante), `beach` (Praia), `nature_reserve` (Reserva Biológica), `lake` (Lago/Lagoa).
   - `urban` apenas: `park` (Parque), `botanical_garden` (Jardim Botânico).
-- **Persistência Geoespacial:** Coordenadas armazenadas no formato GeoJSON `Point` com ordem obrigatória `[longitude, latitude]` e índice `2dsphere` na coleção `places`.
-- **Disponibilidade imediata:** O local recebe um identificador único (`id` / `_id`) e fica ativo imediatamente, sem moderação.
+    _Combinações incompatíveis são rejeitadas com **HTTP 422 Unprocessable Entity**._
+- **Geolocalização:** Coordenadas armazenadas no formato oficial GeoJSON `Point` com ordem obrigatória `[longitude, latitude]` e indexadas com `2dsphere`.
 
-### RN-02 — Leitura Pública
+---
 
-- `GET /places`: Listagem pública paginada com parâmetros `page` (default 1) e `limit` (default 20, máximo 100), com filtros opcionais por `category` e `environment`.
-- `GET /places/:id`: Consulta individual de ficha do local. Retorna HTTP 404 se não encontrado.
+### RN-02 — Leitura Pública com Paginação e Filtros
 
-### RN-03 — Verificação de Duplicidade
+- `GET /places`: Listagem pública com paginação (`page`, `limit`) e filtros opcionais por `category` e `environment`.
+- `GET /places/:id`: Consulta direta da ficha completa por ID. Retorna **HTTP 404 Not Found** se o local não existir.
 
-O cadastro é rejeitado com **HTTP 409 Conflict** caso já exista um local da **mesma categoria**, a uma distância de até **100 metros** (`DUPLICATE_RADIUS_METERS`) e com **nome semelhante**.
+---
 
-#### Critério de Nome Semelhante (Documentado e Determinístico)
+### RN-03 — Prevenção Determinística de Duplicidade
 
-1. **Normalização:** Conversão para minúsculas, remoção de diacríticos e acentos via `normalize("NFD")`, remoção de pontuações e símbolos, e colapso de espaços extras.
-2. **Contenção Direta:** Retorna duplicata se um dos nomes normalizados for idêntico ou contiver o outro como substring.
-3. **Distância de Edição Levenshtein:** Retorna duplicata se a distância de Levenshtein for $\le 35\%$ do tamanho da maior string (tolerância a pequenas variações e erros de digitação).
-4. **Sobreposição de Tokens (Palavras Significativas):**
-   - São filtradas _stop words_ comuns da língua portuguesa (`de`, `da`, `do`, `das`, `dos`, `e`, `em`, `no`, `na`, `nos`, `nas`, `o`, `a`, `os`, `as`).
-   - Se os termos restantes de um dos nomes formarem um subconjunto dos termos do outro (com $\ge 2$ palavras), é considerado duplicata (exemplo: _"Parque Municipal da Cidade"_ vs _"Parque da Cidade"_).
-   - Se o coeficiente de similaridade de Jaccard entre os conjuntos de palavras for $\ge 0.5$, é considerado duplicata.
+Se for submetido um local da **mesma categoria**, em um raio de até **100 metros** (`DUPLICATE_RADIUS_METERS`) e com **nome semelhante**, a requisição é rejeitada com **HTTP 409 Conflict**.
+
+#### Algoritmo Determinístico de Similaridade de Nomes:
+
+1. **Normalização:** Conversão para minúsculas, remoção de acentos/diacríticos (`normalize("NFD")`), pontuações e colapso de espaços extras.
+2. **Contenção Direta:** Duplicata caso um nome contenha o outro integralmente.
+3. **Distância de Levenshtein:** Duplicata se a distância de edição for $\le 35\%$ do tamanho da maior string.
+4. **Análise de Tokens e Stopwords:**
+   - Remoção de stopwords em português (`de`, `da`, `do`, `das`, `dos`, `e`, `em`, `no`, `na`, `nos`, `nas`, `o`, `a`, `os`, `as`).
+   - Se as palavras restantes de um nome forem subconjunto das palavras do outro (com $\ge 2$ palavras), é duplicata.
+   - Similaridade de **Jaccard** $\ge 0.5$ entre os conjuntos de palavras também identifica duplicata.
+
+---
 
 ### RN-04 — Edição de Locais
 
-- `PATCH /places/:id`: Permite alterar os campos permitidos (`name`, `shortDescription`, `category`, `environment`, `lat`, `lon`), respeitando todas as regras de validação e compatibilidade da RN-01.
-- O identificador do local (`id`) é estritamente **imutável**.
+- `PATCH /places/:id`: Atualização parcial de campos (`name`, `shortDescription`, `category`, `environment`, `lat`, `lon`).
+- As mesmas validações de integridade e compatibilidade da RN-01 são aplicadas.
+- O campo `id` / `_id` é estritamente **imutável**.
 
-### RN-05 — Limite Diário de Edição
+---
 
-- Cada local pode ser editado no máximo **1 vez por dia**. Tentativas subsequentes no mesmo dia são rejeitadas com **HTTP 400 Bad Request**.
-- **Fuso horário e critério documentado:** Utiliza-se **UTC** (`YYYY-MM-DD` obtido a partir de `toISOString().slice(0, 10)`). Caso `lastEditedAt` do local possua a mesma data UTC do dia corrente, a edição adicional é recusada.
+### RN-05 — Limite Diário de Edição (UTC)
 
-### RN-06 — Exclusão de Locais
+- Cada local só pode sofrer **1 edição por dia**.
+- **Regra de Fuso Horário:** Utiliza-se **UTC** (`toISOString().slice(0, 10)`). Se o campo `lastEditedAt` já corresponder à data UTC de hoje, qualquer nova edição é bloqueada com **HTTP 400 Bad Request** (`This place has already been edited today. Please try again tomorrow.`).
 
-- `DELETE /places/:id`: Remove fisicamente o documento do banco de dados (_hard delete_), retornando **HTTP 204 No Content**. Consultas posteriores ao identificador retornam HTTP 404.
+---
+
+### RN-06 — Exclusão Física de Locais
+
+- `DELETE /places/:id`: Remove fisicamente o documento do banco de dados (_hard delete_).
+- Retorna **HTTP 204 No Content**. Tentativas posteriores de consulta ou nova exclusão retornam **HTTP 404 Not Found**.
+
+---
 
 ### RN-07 — Previsão Meteorológica e Cache
 
-- `GET /places/:id/weather`: Consulta a previsão do tempo para as coordenadas do local informado.
-- **Campos fornecidos:** temperatura (°C), precipitação (mm), horário de nascer e pôr do sol.
-- **Atribuição:** Inclui crédito obrigatório conforme licença: `"Weather data from Open-Meteo (CC BY 4.0) — https://open-meteo.com/"`.
-- **Tratamento de Falhas:** Falhas de rede, limites de requisição (HTTP 429) ou erros internos do provedor (HTTP 5xx) são tratados e respondidos com **HTTP 502 Bad Gateway**, sem expor detalhes internos.
-- **Cache Otimizado:** Armazena resultados na coleção `weather_cache` utilizando chave de coordenadas arredondadas a **2 casas decimais** (`{lat.toFixed(2)}_{lon.toFixed(2)}`), com expiração automática via índice TTL de **1 hora** (`WEATHER_CACHE_TTL_SECONDS=3600`).
+- `GET /places/:id/weather`: Retorna temperatura (°C), precipitação (mm), horários de nascer/pôr do sol e atribuição sob licença CC BY 4.0.
+- **Cache Otimizado:** Armazena previsões no MongoDB (`weather_cache`) chaveadas por coordenadas arredondadas a **2 casas decimais** (`{lat.toFixed(2)}_{lon.toFixed(2)}`), com expiração automática via índice TTL de **1 hora** (`WEATHER_CACHE_TTL_SECONDS=3600`).
+- **Resiliência a Falhas Externas:** Em caso de limite de taxa do Open-Meteo (429) ou falha temporária (5xx), responde com **HTTP 502 Bad Gateway** limpo e estruturado.
 
 ---
 
-## Documentação OpenAPI / Swagger UI
+## Documentação OpenAPI 3.1 e Swagger UI
 
-A documentação interativa completa dos contratos REST está disponível em:
+A documentação interativa completa dos contratos REST está disponível localmente:
 
-- **Swagger UI:** `http://localhost:3000/api/docs`
-- **JSON OpenAPI 3.1:** `http://localhost:3000/api/docs/json`
+- **Swagger UI Interativo:** [http://localhost:3000/api/docs](http://localhost:3000/api/docs)
+- **Especificação OpenAPI JSON:** [http://localhost:3000/api/docs/json](http://localhost:3000/api/docs/json)
 
 ---
 
-## Configuração Local (Sem Docker Obrigatório)
+## Coleção de Testes no Postman
 
-A aplicação foi projetada para execução **direta na máquina** ou com serviço de banco gerenciado, sem necessidade de containers.
+Para facilitar a validação imediata de todo o ciclo de vida da API, uma coleção nativa do Postman está incluída na raiz do projeto:
+
+📁 **`roles-api.postman_collection.json`**
+
+### Como Importar no Postman:
+
+1. Abra o Postman e clique no botão **Import**.
+2. Arraste o arquivo `roles-api.postman_collection.json` para dentro do Postman.
+3. A coleção **"Rolês API — AI/R Fellowship"** será carregada com as seguintes 9 requisições prontas:
+
+|  #  | Requisição                            | Método & Rota                               |    Resultado Esperado     |
+| :-: | :------------------------------------ | :------------------------------------------ | :-----------------------: |
+|  0  | Health Check                          | `GET /health`                               |         `200 OK`          |
+|  1  | Cadastrar Local                       | `POST /places`                              |       `201 Created`       |
+|  2  | Tentar Duplicata Próxima              | `POST /places`                              |  `409 Conflict` (RN-03)   |
+|  3  | Listar Locais com Paginação e Filtros | `GET /places?page=1&limit=10&category=park` |     `200 OK` (RN-02)      |
+|  4  | Consultar Ficha do Local por ID       | `GET /places/:id`                           |     `200 OK` (RN-02)      |
+|  5  | Editar Local (1ª vez no dia)          | `PATCH /places/:id`                         |     `200 OK` (RN-04)      |
+|  6  | Tentar Segunda Edição no Mesmo Dia    | `PATCH /places/:id`                         | `400 Bad Request` (RN-05) |
+|  7  | Consultar Previsão do Tempo           | `GET /places/:id/weather`                   |     `200 OK` (RN-07)      |
+|  8  | Excluir Local Definitivamente         | `DELETE /places/:id`                        | `204 No Content` (RN-06)  |
+
+---
+
+## Interface Visual do Banco (Mongo Express)
+
+Ao utilizar o Docker Compose, a interface web do **Mongo Express** é iniciada automaticamente para visualização das coleções do MongoDB:
+
+👉 **Painel Web:** [http://localhost:8081](http://localhost:8081)
+
+Nesse painel é possível:
+
+- Navegar pelo banco de dados `airdesafio`;
+- Visualizar os documentos da coleção `places` (com o índice geoespacial `places_location_2dsphere`);
+- Visualizar o cache meteorológico na coleção `weather_cache` (com índice TTL de 3600 segundos).
+
+---
+
+## Suíte de Testes Automatizados (18/18 Passando)
+
+A suíte de testes foi construída com o Test Runner nativo do Node.js (`node:test`) em conjunto com `tsx`, proporcionando execução ultrarrápida sem necessidade de instalar Jest ou Mocha:
+
+```bash
+npm test
+```
+
+### Resultados da Execução dos Testes:
+
+```text
+TAP version 13
+# Subtest: GET /health returns the HTTP service status without MongoDB
+ok 1 - GET /health returns the HTTP service status without MongoDB
+
+# Subtest: Places HTTP REST API Integration
+    ok 1 - GET /api/docs/json returns valid OpenAPI 3.1 schema
+    ok 2 - POST /places creates a valid place (RN-01)
+    ok 3 - POST /places returns 422 on invalid category-environment pairing
+    ok 4 - POST /places returns 409 on duplicate place nearby (RN-03)
+    ok 5 - GET /places lists places with pagination and filtering (RN-02)
+    ok 6 - GET /places/:id and PATCH /places/:id and DELETE /places/:id lifecycle (RN-02, RN-04, RN-05, RN-06)
+ok 2 - Places HTTP REST API Integration
+
+# Subtest: Places Use Cases
+    ok 1 - RN-01: Cadastra um local válido com categoria e ambiente compatíveis
+    ok 2 - RN-01: Rejeita cadastro quando categoria e ambiente são incompatíveis
+    ok 3 - RN-03: Rejeita cadastro de duplicata por proximidade <= 100m e nome semelhante
+    ok 4 - RN-03: Permite cadastro de local próximo se a categoria for diferente
+    ok 5 - RN-02: Lista locais públicos com paginação e filtro por categoria
+    ok 6 - RN-02: Consulta local por ID existente e lança NotFoundError para inexistente
+    ok 7 - RN-04 & RN-05: Permite editar campos e impede mais de uma edição no mesmo dia UTC
+    ok 8 - RN-06: Exclui um local existente (hard delete) e falha em segunda exclusão
+ok 3 - Places Use Cases
+
+# Subtest: Weather Use Cases (RN-07)
+    ok 1 - RN-07: Obtém previsão com precipitação, temperatura, sol e atribuição CC BY 4.0
+    ok 2 - RN-07: Utiliza cache para coordenadas arredondadas a 2 casas decimais
+    ok 3 - RN-07: Propaga ExternalServiceError em caso de falha externa (429 / 5xx)
+ok 4 - Weather Use Cases (RN-07)
+
+1..4
+# tests 18
+# suites 3
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+```
+
+---
+
+## Como Executar o Projeto
 
 ### Pré-requisitos
 
-1. **Node.js 22 LTS** (versão em `.nvmrc`) e **npm**.
-2. **MongoDB** rodando localmente (porta padrão `27017`) ou uma instância gerenciada gratuita (ex.: [MongoDB Atlas](https://www.mongodb.com/atlas)).
+- **Node.js 22 LTS** e **npm**
+- **Docker Desktop** (opcional, caso queira rodar o MongoDB via container)
 
-### 1. Instalação de dependências
+---
+
+### Opção 1: Via Docker Compose (Recomendado)
+
+O arquivo `docker-compose.yml` orquestra o MongoDB com autenticação, o painel Mongo Express e a própria API.
+
+1. **Inicie o MongoDB e o Mongo Express:**
+   ```bash
+   docker compose up -d mongodb mongo-express
+   ```
+2. **Execute a carga de demonstração (Seed):**
+   ```bash
+   npm run seed
+   ```
+3. **Inicie a API em modo desenvolvimento:**
+   ```bash
+   npm run dev
+   ```
+
+A API estará acessível em `http://localhost:3000` e o Swagger em `http://localhost:3000/api/docs`.
+
+---
+
+### Opção 2: Execução Local Direta (Sem Docker)
+
+Caso já possua o MongoDB instalado localmente ou utilize uma instância na nuvem como o [MongoDB Atlas](https://www.mongodb.com/atlas):
+
+1. **Instale as dependências:**
+   ```bash
+   npm ci
+   ```
+2. **Configure o `.env`:**
+   Copie `.env.example` para `.env` e preencha as variáveis de conexão:
+   ```dotenv
+   PORT=3000
+   MONGODB_URI=mongodb://localhost:27017/airdesafio
+   MONGODB_DB=airdesafio
+   OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1
+   WEATHER_CACHE_TTL_SECONDS=3600
+   DUPLICATE_RADIUS_METERS=100
+   ```
+3. **Popule os dados de demonstração:**
+   ```bash
+   npm run seed
+   ```
+4. **Inicie a aplicação:**
+   ```bash
+   npm run dev
+   ```
+
+---
+
+## Carga Inicial de Dados (Seed)
+
+O projeto inclui um script de seed completo ([src/shared/database/seed.ts](file:///src/shared/database/seed.ts)) que popula o banco com **10 locais de demonstração** abrangendo todas as categorias e ambientes:
+
+1. **Parque do Ibirapuera** (`park`, `urban` — São Paulo, SP)
+2. **Jardim Botânico de São Paulo** (`botanical_garden`, `urban` — São Paulo, SP)
+3. **Trilha da Pedra Bonita** (`trail`, `nature` — Rio de Janeiro, RJ)
+4. **Cachoeira do Salto** (`waterfall`, `nature` — Ubatuba, SP)
+5. **Pico das Agulhas Negras** (`peak`, `nature` — Itatiaia, RJ)
+6. **Camping Recanto dos Pássaros** (`camp_site`, `nature` — Brotas, SP)
+7. **Mirante Dona Marta** (`viewpoint`, `urban` — Rio de Janeiro, RJ)
+8. **Praia Vermelha da Urca** (`beach`, `urban` — Rio de Janeiro, RJ)
+9. **Lagoa Rodrigo de Freitas** (`lake`, `urban` — Rio de Janeiro, RJ)
+10. **Reserva Biológica de Paranapiacaba** (`nature_reserve`, `nature` — Santo André, SP)
+
+Para executar o seed a qualquer momento:
 
 ```bash
-npm ci
-```
-
-### 2. Variáveis de ambiente
-
-Copie o modelo de ambiente `.env.example` para `.env`:
-
-```bash
-# Linux / macOS
-cp .env.example .env
-
-# Windows PowerShell
-Copy-Item .env.example .env
-```
-
-Conteúdo de `.env.example`:
-
-```dotenv
-PORT=3000
-MONGODB_URI=mongodb://localhost:27017
-MONGODB_DB=roles
-OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1
-WEATHER_CACHE_TTL_SECONDS=3600
-DUPLICATE_RADIUS_METERS=100
-```
-
-> **Nota:** Caso utilize MongoDB Atlas, basta preencher `MONGODB_URI` com a URI de conexão (ex.: `mongodb+srv://usuario:senha@cluster.mongodb.net`).
-
-### Opção com Docker Compose (Opcional)
-
-Se preferir rodar o MongoDB localmente em container:
-
-```bash
-# Inicia apenas o MongoDB em segundo plano
-docker compose up -d mongodb
-
-# Ou inicia o MongoDB e a API juntos em containers
-docker compose up -d
+npm run seed
 ```
 
 ---
 
 ## Scripts npm
 
-| Comando                | Descrição                                                                      |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| `npm run dev`          | Inicia o servidor em modo de desenvolvimento com hot-reload via tsx.           |
-| `npm run seed`         | Popula o banco com locais de demonstração (trilhas, parques, praias, etc.).    |
-| `npm run build`        | Compila o código TypeScript para `dist/`.                                      |
-| `npm start`            | Inicia o servidor em produção a partir do `dist/server.js`.                    |
-| `npm run typecheck`    | Executa a verificação rigorosa de tipos TypeScript sem gerar saída.            |
-| `npm run lint`         | Executa o ESLint em todo o projeto.                                            |
-| `npm run format`       | Corrige a formatação de todos os arquivos compatíveis via Prettier.            |
-| `npm run format:check` | Verifica a conformidade de formatação com o Prettier.                          |
-| `npm test`             | Executa toda a suíte de testes automatizados com o Node.js Test Runner nativo. |
+| Comando                | Descrição                                                                               |
+| :--------------------- | :-------------------------------------------------------------------------------------- |
+| `npm run dev`          | Inicia o servidor HTTP em modo de desenvolvimento com hot-reload (`tsx watch`).         |
+| `npm run seed`         | Popula o banco com 10 locais de demonstração de diversas categorias.                    |
+| `npm run build`        | Compila o código TypeScript para a pasta `dist/`.                                       |
+| `npm start`            | Inicia o servidor em modo de produção a partir de `dist/server.js`.                     |
+| `npm test`             | Executa a suíte de 18 testes automatizados (unitários, casos de uso e integração REST). |
+| `npm run typecheck`    | Executa a checagem rigorosa de tipos TypeScript sem emitir arquivos (`tsc --noEmit`).   |
+| `npm run lint`         | Executa a verificação estática de código com o ESLint.                                  |
+| `npm run format`       | Corrige a formatação de todo o projeto automaticamente via Prettier.                    |
+| `npm run format:check` | Verifica se todos os arquivos estão em conformidade com o Prettier.                     |
 
 ---
 
 ## Guia Rápido com cURL (Ciclo Completo)
 
-Inicie o servidor (`npm run dev`) e teste o fluxo completo do produto:
+Com o servidor rodando (`npm run dev`), você pode testar o fluxo completo via terminal:
 
 ### 1. Health Check
 
@@ -251,12 +395,12 @@ curl -X GET http://localhost:3000/health
 curl -X POST http://localhost:3000/places \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Parque do Ibirapuera",
-    "shortDescription": "Parque urbano arborizado com pistas de caminhada, lagos e áreas de lazer.",
+    "name": "Parque Villa-Lobos",
+    "shortDescription": "Parque urbano amplo com ciclovia, pistas de cooper e áreas verdes.",
     "category": "park",
     "environment": "urban",
-    "lat": -23.5874,
-    "lon": -46.6576
+    "lat": -23.5475,
+    "lon": -46.7236
   }'
 ```
 
@@ -266,26 +410,24 @@ curl -X POST http://localhost:3000/places \
 curl -X POST http://localhost:3000/places \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Parque Ibirapuera",
+    "name": "Parque Villa Lobos",
     "shortDescription": "Outra descrição do mesmo parque.",
     "category": "park",
     "environment": "urban",
-    "lat": -23.5877,
-    "lon": -46.6576
+    "lat": -23.5477,
+    "lon": -46.7236
   }'
 ```
 
 _Retorna HTTP 409 Conflict._
 
-### 4. Listar Locais com Filtros e Paginação (RN-02)
+### 4. Listar Locais com Paginação e Filtros (RN-02)
 
 ```bash
 curl -X GET "http://localhost:3000/places?category=park&environment=urban&page=1&limit=10"
 ```
 
-### 5. Consultar Ficha do Local (RN-02)
-
-_(Substitua `<ID>` pelo identificador gerado no cadastro)_
+### 5. Consultar Ficha do Local por ID (RN-02)
 
 ```bash
 curl -X GET http://localhost:3000/places/<ID>
@@ -297,7 +439,7 @@ curl -X GET http://localhost:3000/places/<ID>
 curl -X PATCH http://localhost:3000/places/<ID> \
   -H "Content-Type: application/json" \
   -d '{
-    "shortDescription": "Parque urbano histórico com museus, ciclofaixa e áreas de lazer."
+    "shortDescription": "Parque com ciclovia, pistas de cooper, aluguel de bicicletas e áreas arborizadas."
   }'
 ```
 
@@ -307,19 +449,19 @@ curl -X PATCH http://localhost:3000/places/<ID> \
 curl -X PATCH http://localhost:3000/places/<ID> \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Parque do Ibirapuera Central"
+    "name": "Parque Villa-Lobos SP"
   }'
 ```
 
-_Retorna HTTP 400 Bad Request com aviso de limite diário._
+_Retorna HTTP 400 Bad Request avisando sobre o limite diário._
 
-### 8. Obter Previsão Meteorológica (RN-07)
+### 8. Consultar Previsão do Tempo (RN-07)
 
 ```bash
 curl -X GET http://localhost:3000/places/<ID>/weather
 ```
 
-### 9. Excluir Local (RN-06)
+### 9. Excluir Local Definitivamente (RN-06)
 
 ```bash
 curl -X DELETE http://localhost:3000/places/<ID>
@@ -329,39 +471,25 @@ _Retorna HTTP 204 No Content._
 
 ---
 
-## Qualidade e Integração Contínua (CI)
+## Qualidade e CI/CD
 
-O workflow do GitHub Actions (`.github/workflows/ci.yml`) valida automaticamente cada push e pull request direcionados à `main`:
+O repositório possui uma pipeline de Integração Contínua configurada no GitHub Actions (`.github/workflows/ci.yml`), executando a cada push ou pull request na branch `main`:
 
-1. `npm run typecheck`
-2. `npm run lint`
-3. `npm run format:check`
-4. `npm run build`
-5. `npm test`
-
-A suíte de testes automatizados cobre:
-
-- O endpoint `/health` sem dependência de banco de dados;
-- Validações de integridade do modelo e compatibilidade de categoria/ambiente (RN-01);
-- Paginação, filtros e busca por ID (RN-02);
-- Prevenção determinística de duplicidade geoespacial e de nome (RN-03);
-- Edição permitida e imutabilidade do ID (RN-04);
-- Limitação temporal de edições por dia UTC (RN-05);
-- Exclusão física e idempotência (RN-06);
-- Previsão do tempo, cache com coordenadas arredondadas e tratamento de erros do provedor (RN-07);
-- Contratos REST e documentação OpenAPI via integração HTTP.
+1. `npm run typecheck` — 0 erros de tipos
+2. `npm run lint` — 0 warnings ou erros
+3. `npm run format:check` — 100% de conformidade com Prettier
+4. `npm run build` — Compilação sem falhas
+5. `npm test` — 18/18 testes passando
 
 ---
 
-## Proposta Futura de Arquitetura AWS
+## Proposta de Arquitetura em Nuvem (AWS)
 
-_(Item de planejamento para evolução e capacidade técnica, não exigido nem provisionado no MVP atual)_
+Para a evolução do projeto em escala de produção com alta disponibilidade e resiliência:
 
-Para evolução em produção em larga escala com alta disponibilidade:
-
-- **DNS e Certificados:** Amazon Route 53 + AWS Certificate Manager (ACM).
-- **Balanceamento de Carga:** Application Load Balancer (ALB) com terminação TLS.
-- **Computação Serveless:** Amazon ECS com instâncias gerenciadas AWS Fargate (autoscaling horizontal).
-- **Segredos:** AWS Secrets Manager para credenciais do MongoDB e parâmetros sensíveis.
-- **Banco de Dados:** MongoDB Atlas (Multi-AZ) gerenciado na AWS.
-- **Monitoramento:** Amazon CloudWatch para agregação de logs, métricas de latência e alarmes de saturação.
+- **DNS & CDN:** Amazon Route 53 com certificado SSL no AWS Certificate Manager (ACM) e distribuição via Amazon CloudFront.
+- **Roteamento & Balanceamento:** Application Load Balancer (ALB) com regras de rate limiting e terminação TLS.
+- **Camada de Computação:** Amazon Elastic Container Service (ECS) gerenciado via **AWS Fargate** (autoscaling horizontal de containers sem gerenciamento de servidores).
+- **Banco de Dados:** **MongoDB Atlas** integrado via AWS PrivateLink em topologia Multi-AZ com réplicas e backups automatizados.
+- **Segredos e Configurações:** AWS Systems Manager Parameter Store / AWS Secrets Manager para credenciais e chaves.
+- **Observabilidade:** Amazon CloudWatch para métricas de latência, taxa de erros HTTP e agregação de logs estruturados.
