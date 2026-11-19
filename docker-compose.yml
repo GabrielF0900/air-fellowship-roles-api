@@ -1,0 +1,46 @@
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: roles-mongodb
+    restart: always
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: gabrielf0900
+      MONGO_INITDB_ROOT_PASSWORD: 10668889730
+      MONGO_INITDB_DATABASE: airdesafio
+    volumes:
+      - mongo-data:/data/db
+
+  mongo-express:
+    image: mongo-express:latest
+    container_name: roles-mongo-express
+    restart: always
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: gabrielf0900
+      ME_CONFIG_MONGODB_ADMINPASSWORD: 10668889730
+      ME_CONFIG_MONGODB_URL: mongodb://gabrielf0900:10668889730@mongodb:27017/?authSource=admin
+      ME_CONFIG_BASICAUTH: "false"
+    depends_on:
+      - mongodb
+
+  api:
+    build: .
+    container_name: roles-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      MONGODB_URI: mongodb://gabrielf0900:10668889730@mongodb:27017/airdesafio?authSource=admin
+      MONGODB_DB: airdesafio
+      OPEN_METEO_BASE_URL: https://api.open-meteo.com/v1
+      WEATHER_CACHE_TTL_SECONDS: 3600
+      DUPLICATE_RADIUS_METERS: 100
+    depends_on:
+      - mongodb
+
+volumes:
+  mongo-data:

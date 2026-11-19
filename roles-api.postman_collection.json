@@ -1,0 +1,193 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "Rolês API — AI/R Fellowship",
+    "description": "Coleção de testes para a Rolês API (Fase 1 do desafio técnico AI/R Fellowship).\nCobre o ciclo completo das regras RN-01 a RN-07.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "placeId",
+      "value": "6aff20238757c05046cabba7",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["health"]
+        },
+        "description": "Verifica se o servidor HTTP está operacional."
+      }
+    },
+    {
+      "name": "1. Cadastrar Local (RN-01)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Parque Villa-Lobos\",\n  \"shortDescription\": \"Parque urbano amplo com pistas para bicicleta, patins e áreas verdes arborizadas.\",\n  \"category\": \"park\",\n  \"environment\": \"urban\",\n  \"lat\": -23.5469,\n  \"lon\": -46.7236\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/places",
+          "host": ["{{baseUrl}}"],
+          "path": ["places"]
+        },
+        "description": "Cadastra um novo local validando compatibilidade categoria ↔ ambiente e persistindo GeoJSON com índice 2dsphere (RN-01)."
+      }
+    },
+    {
+      "name": "2. Tentar Cadastrar Duplicata Próxima (RN-03)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Parque Villa Lobos\",\n  \"shortDescription\": \"Tentativa com nome semelhante a menos de 100m do original.\",\n  \"category\": \"park\",\n  \"environment\": \"urban\",\n  \"lat\": -23.5471,\n  \"lon\": -46.7237\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/places",
+          "host": ["{{baseUrl}}"],
+          "path": ["places"]
+        },
+        "description": "Deve retornar HTTP 409 Conflict por duplicidade determinística (RN-03)."
+      }
+    },
+    {
+      "name": "3. Listar Locais com Paginação e Filtros (RN-02)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/places?page=1&limit=10&category=park&environment=urban",
+          "host": ["{{baseUrl}}"],
+          "path": ["places"],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            },
+            {
+              "key": "category",
+              "value": "park"
+            },
+            {
+              "key": "environment",
+              "value": "urban"
+            }
+          ]
+        },
+        "description": "Lista locais públicos cadastrados com suporte a paginação e filtros (RN-02)."
+      }
+    },
+    {
+      "name": "4. Consultar Ficha do Local por ID (RN-02)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/places/{{placeId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["places", "{{placeId}}"]
+        },
+        "description": "Retorna os detalhes completos de um local pelo seu identificador (RN-02)."
+      }
+    },
+    {
+      "name": "5. Editar Local - 1ª vez no dia (RN-04)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"shortDescription\": \"Parque urbano amplo com pistas para bicicleta, bosques e ouvidoria.\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/places/{{placeId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["places", "{{placeId}}"]
+        },
+        "description": "Altera campos permitidos mantendo o ID imutável (RN-04)."
+      }
+    },
+    {
+      "name": "6. Tentar Segunda Edição no Mesmo Dia (RN-05)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Parque Villa-Lobos Reformado\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/places/{{placeId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["places", "{{placeId}}"]
+        },
+        "description": "Deve retornar HTTP 400 Bad Request devido ao limite de 1 edição por dia UTC (RN-05)."
+      }
+    },
+    {
+      "name": "7. Consultar Previsão do Tempo (RN-07)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/places/{{placeId}}/weather",
+          "host": ["{{baseUrl}}"],
+          "path": ["places", "{{placeId}}", "weather"]
+        },
+        "description": "Consulta a previsão do tempo via Open-Meteo com atribuição CC BY 4.0 e cache TTL (RN-07)."
+      }
+    },
+    {
+      "name": "8. Excluir Local (RN-06)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/places/{{placeId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["places", "{{placeId}}"]
+        },
+        "description": "Realiza a exclusão física (hard delete) do local, retornando HTTP 204 (RN-06)."
+      }
+    }
+  ]
+}
