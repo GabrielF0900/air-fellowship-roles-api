@@ -13,7 +13,10 @@ import { DeletePlaceUseCase } from "../src/modules/places/application/DeletePlac
 import { GetWeatherForecastUseCase } from "../src/modules/weather/application/GetWeatherForecastUseCase.js";
 import { errorHandler } from "../src/shared/middlewares/errorHandler.js";
 import { openApiSpec } from "../src/docs/openapi.js";
-import type { PlaceRepository } from "../src/modules/places/application/ports/PlaceRepository.js";
+import type {
+  PlaceRepository,
+  UpdatePlaceCondition,
+} from "../src/modules/places/application/ports/PlaceRepository.js";
 import type {
   CreatePlaceInput,
   PlaceCategory,
@@ -105,11 +108,18 @@ class InMemoryPlaceRepository implements PlaceRepository {
   async update(
     id: string,
     input: UpdatePlaceInput,
+    condition?: UpdatePlaceCondition,
   ): Promise<PlaceDocument | null> {
     const index = this.places.findIndex((p) => p._id.toString() === id);
     if (index === -1) return null;
 
     const existing = this.places[index];
+    if (condition?.notEditedSince && existing.lastEditedAt) {
+      if (existing.lastEditedAt >= condition.notEditedSince) {
+        return null;
+      }
+    }
+
     const updated: PlaceDocument = {
       ...existing,
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -389,5 +399,41 @@ describe("Places HTTP REST API Integration", () => {
     // 7. Confere que não existe mais -> 404
     const getDeletedRes = await fetch(`${baseUrl}/places/${id}`);
     assert.equal(getDeletedRes.status, 404);
+  });
+
+  it("PATCH /places/:id rejects partial coordinates when only lat or lon is provided (422)", async () => {
+    const createRes = await fetch(`${baseUrl}/places`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Mirante da Cidade",
+        shortDescription: "Mirante com visão panorâmica incrível.",
+        category: "viewpoint",
+        environment: "urban",
+        lat: -22.95,
+        lon: -43.19,
+      }),
+    });
+    const created = (await createRes.json()) as { id: string };
+
+    // Envia lat sem lon -> 422
+    const patchRes1 = await fetch(`${baseUrl}/places/${created.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: -22.96,
+      }),
+    });
+    assert.equal(patchRes1.status, 422);
+
+    // Envia lon sem lat -> 422
+    const patchRes2 = await fetch(`${baseUrl}/places/${created.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lon: -43.2,
+      }),
+    });
+    assert.equal(patchRes2.status, 422);
   });
 });

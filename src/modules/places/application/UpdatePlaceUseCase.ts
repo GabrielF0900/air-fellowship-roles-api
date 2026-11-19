@@ -17,16 +17,17 @@ export class UpdatePlaceUseCase {
       throw new NotFoundError(`Place with id "${id}" not found`);
     }
 
-    // RN-05: verify the edit limit — lastEditedAt must be from a different UTC day
-    if (existing.lastEditedAt !== undefined) {
-      const lastEditedDay = this.toUtcDateString(existing.lastEditedAt);
-      const todayDay = this.toUtcDateString(new Date());
+    // RN-05: Calculate start of current UTC day (00:00:00.000Z)
+    const now = new Date();
+    const startOfTodayUtc = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
 
-      if (lastEditedDay === todayDay) {
-        throw new BadRequestError(
-          "This place has already been edited today. Please try again tomorrow.",
-        );
-      }
+    // Fast-path: if already edited today in UTC, fail immediately
+    if (existing.lastEditedAt && existing.lastEditedAt >= startOfTodayUtc) {
+      throw new BadRequestError(
+        "This place has already been edited today. Please try again tomorrow.",
+      );
     }
 
     // Determine the effective category and environment after the update
@@ -44,19 +45,25 @@ export class UpdatePlaceUseCase {
 
     const updatedInput: UpdatePlaceInput = {
       ...input,
-      lastEditedAt: new Date(),
+      lastEditedAt: now,
     };
 
-    const updated = await this.placeRepository.update(id, updatedInput);
+    // RN-05: Atomic conditional update protecting against concurrent requests
+    const updated = await this.placeRepository.update(id, updatedInput, {
+      notEditedSince: startOfTodayUtc,
+    });
 
     if (!updated) {
-      throw new NotFoundError(`Place with id "${id}" not found`);
+      // Check if place was deleted concurrently or if concurrent request won the race
+      const current = await this.placeRepository.findById(id);
+      if (!current) {
+        throw new NotFoundError(`Place with id "${id}" not found`);
+      }
+      throw new BadRequestError(
+        "This place has already been edited today. Please try again tomorrow.",
+      );
     }
 
     return updated;
-  }
-
-  private toUtcDateString(date: Date): string {
-    return date.toISOString().slice(0, 10); // "YYYY-MM-DD"
   }
 }

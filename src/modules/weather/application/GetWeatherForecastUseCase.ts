@@ -20,13 +20,20 @@ export class GetWeatherForecastUseCase {
    *
    * Strategy:
    * 1. Check the cache (key is coordinates rounded to 2 decimal places).
+   *    Cache read errors are swallowed so they never block fetching fresh data.
    * 2. If a cached entry exists, return it immediately.
-   * 3. Otherwise, fetch from Open-Meteo, persist in cache, and return.
+   * 3. Otherwise, fetch from Open-Meteo, persist in cache (best effort), and return.
    *
    * Throws ExternalServiceError when the upstream call fails.
    */
   async execute(lat: number, lon: number): Promise<WeatherForecast> {
-    const cached = await this.cacheRepository.get(lat, lon);
+    let cached: WeatherForecast | null = null;
+    try {
+      cached = await this.cacheRepository.get(lat, lon);
+    } catch {
+      // Best-effort cache lookup: if reading from cache fails, continue to upstream provider
+    }
+
     if (cached !== null) {
       return cached;
     }

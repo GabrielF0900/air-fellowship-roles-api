@@ -130,20 +130,49 @@ async function seed(): Promise<void> {
   console.info("🌱 Conectando ao banco de dados para seed...");
   const db = await connectToDatabase();
   const repo = new MongoPlaceRepository(db);
+  await repo.ensureIndexes();
 
-  console.info("🔍 Limpando coleção de locais antiga (se existir)...");
-  await db.collection("places").deleteMany({});
+  const isForceClean =
+    process.argv.includes("--clean") ||
+    process.env["SEED_FORCE_CLEAN"] === "true";
 
-  console.info("🚀 Inserindo locais de demonstração...");
+  if (isForceClean) {
+    console.info(
+      "⚠️ Modo --clean ativo: removendo locais existentes antes do seed...",
+    );
+    await db.collection("places").deleteMany({});
+  } else {
+    console.info(
+      "ℹ️ Modo seguro (não-destrutivo): locais existentes serão preservados. Passe '--clean' se desejar resetar.",
+    );
+  }
+
+  console.info("🚀 Verificando e inserindo locais de demonstração...");
+  let inserted = 0;
+  let skipped = 0;
+
   for (const place of DEMO_PLACES) {
+    const existing = await db
+      .collection("places")
+      .findOne({ name: place.name, category: place.category });
+
+    if (existing) {
+      console.info(
+        `  ⏭️ Já existente: [${place.category}] ${place.name} (id: ${existing._id.toString()})`,
+      );
+      skipped++;
+      continue;
+    }
+
     const created = await repo.create(place);
     console.info(
       `  ✅ Cadastrado: [${created.category}] ${created.name} (id: ${created._id.toString()})`,
     );
+    inserted++;
   }
 
   console.info(
-    `✨ Seed finalizado com sucesso! ${DEMO_PLACES.length} locais cadastrados.`,
+    `✨ Seed finalizado: ${inserted} cadastrados, ${skipped} preservados (total catálogo: ${DEMO_PLACES.length}).`,
   );
   await closeDatabase();
 }

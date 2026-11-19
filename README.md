@@ -153,14 +153,16 @@ Se for submetido um local da **mesma categoria**, em um raio de até **100 metro
 
 - `PATCH /places/:id`: Atualização parcial de campos (`name`, `shortDescription`, `category`, `environment`, `lat`, `lon`).
 - As mesmas validações de integridade e compatibilidade da RN-01 são aplicadas.
+- **Validação de Coordenadas:** Se o cliente atualizar a localização, os campos `lat` e `lon` devem obrigatoriamente ser enviados juntos (envio de apenas um deles é rejeitado com **HTTP 422 Unprocessable Entity**).
 - O campo `id` / `_id` é estritamente **imutável**.
 
 ---
 
-### RN-05 — Limite Diário de Edição (UTC)
+### RN-05 — Limite Diário de Edição Atômico (UTC)
 
 - Cada local só pode sofrer **1 edição por dia**.
 - **Regra de Fuso Horário:** Utiliza-se **UTC** (`toISOString().slice(0, 10)`). Se o campo `lastEditedAt` já corresponder à data UTC de hoje, qualquer nova edição é bloqueada com **HTTP 400 Bad Request** (`This place has already been edited today. Please try again tomorrow.`).
+- **Operação Condicional Atômica (Concorrência Segura):** A atualização é executada diretamente no MongoDB através de uma operação atômica condicional (`findOneAndUpdate` com filtro `$or: [{ lastEditedAt: { $exists: false } }, { lastEditedAt: { $lt: startOfTodayUtc } }]`), garantindo que requisições concorrentes disparadas no mesmo milissegundo nunca violem a restrição da RN-05.
 
 ---
 
@@ -171,11 +173,17 @@ Se for submetido um local da **mesma categoria**, em um raio de até **100 metro
 
 ---
 
-### RN-07 — Previsão Meteorológica e Cache
+### RN-07 — Previsão Meteorológica e Cache Resiliente
 
-- `GET /places/:id/weather`: Retorna temperatura (°C), precipitação (mm), horários de nascer/pôr do sol e atribuição sob licença CC BY 4.0.
+- `GET /places/:id/weather`: Retorna métricas meteorológicas agregadas reais da Open-Meteo para o dia corrente:
+  - Temperatura máxima e mínima diárias (`temperature_2m_max`, `temperature_2m_min` em °C);
+  - Volume de precipitação acumulada (`precipitation_sum` em mm);
+  - Probabilidade máxima de precipitação (`precipitation_probability_max` em %);
+  - Horários precisos de nascer e pôr do sol (`sunrise`, `sunset`);
+  - Atribuição sob licença CC BY 4.0.
 - **Cache Otimizado:** Armazena previsões no MongoDB (`weather_cache`) chaveadas por coordenadas arredondadas a **2 casas decimais** (`{lat.toFixed(2)}_{lon.toFixed(2)}`), com expiração automática via índice TTL de **1 hora** (`WEATHER_CACHE_TTL_SECONDS=3600`).
-- **Resiliência a Falhas Externas:** Em caso de limite de taxa do Open-Meteo (429) ou falha temporária (5xx), responde com **HTTP 502 Bad Gateway** limpo e estruturado.
+- **Tolerância a Falhas no Cache:** Falhas temporárias na leitura ou escrita do cache não bloqueiam o fluxo do usuário; a API faz fallback transparente para a Open-Meteo.
+- **Resiliência a Falhas Externas:** Em caso de limite de taxa do Open-Meteo (429) ou falha temporária do provedor (5xx), responde com **HTTP 502 Bad Gateway** limpo e estruturado.
 
 ---
 
@@ -216,9 +224,10 @@ Para facilitar a validação imediata de todo o ciclo de vida da API, uma coleç
 
 ## Interface Visual do Banco (Mongo Express)
 
-Ao utilizar o Docker Compose, a interface web do **Mongo Express** é iniciada automaticamente para visualização das coleções do MongoDB:
+Ao utilizar o Docker Compose, a interface web do **Mongo Express** é iniciada automaticamente para visualização das coleções do MongoDB com **autenticação básica ativada**:
 
-👉 **Painel Web:** [http://localhost:8081](http://localhost:8081)
+👉 **Painel Web:** [http://localhost:8081](http://localhost:8081)  
+🔑 **Credenciais:** Configuradas em `.env` (`MONGO_EXPRESS_USER` e `MONGO_EXPRESS_PASSWORD`).
 
 Nesse painel é possível:
 
@@ -228,7 +237,7 @@ Nesse painel é possível:
 
 ---
 
-## Suíte de Testes Automatizados (18/18 Passando)
+## Suíte de Testes Automatizados (21/21 Passando)
 
 A suíte de testes foi construída com o Test Runner nativo do Node.js (`node:test`) em conjunto com `tsx`, proporcionando execução ultrarrápida sem necessidade de instalar Jest ou Mocha:
 
@@ -250,6 +259,7 @@ ok 1 - GET /health returns the HTTP service status without MongoDB
     ok 4 - POST /places returns 409 on duplicate place nearby (RN-03)
     ok 5 - GET /places lists places with pagination and filtering (RN-02)
     ok 6 - GET /places/:id and PATCH /places/:id and DELETE /places/:id lifecycle (RN-02, RN-04, RN-05, RN-06)
+    ok 7 - PATCH /places/:id rejects partial coordinates when only lat or lon is provided (422)
 ok 2 - Places HTTP REST API Integration
 
 # Subtest: Places Use Cases
@@ -260,19 +270,21 @@ ok 2 - Places HTTP REST API Integration
     ok 5 - RN-02: Lista locais públicos com paginação e filtro por categoria
     ok 6 - RN-02: Consulta local por ID existente e lança NotFoundError para inexistente
     ok 7 - RN-04 & RN-05: Permite editar campos e impede mais de uma edição no mesmo dia UTC
-    ok 8 - RN-06: Exclui um local existente (hard delete) e falha em segunda exclusão
+    ok 8 - RN-05: Protege atomicamente contra edições simultâneas concorrentes
+    ok 9 - RN-06: Exclui um local existente (hard delete) e falha em segunda exclusão
 ok 3 - Places Use Cases
 
 # Subtest: Weather Use Cases (RN-07)
     ok 1 - RN-07: Obtém previsão com precipitação, temperatura, sol e atribuição CC BY 4.0
     ok 2 - RN-07: Utiliza cache para coordenadas arredondadas a 2 casas decimais
     ok 3 - RN-07: Propaga ExternalServiceError em caso de falha externa (429 / 5xx)
+    ok 4 - RN-07: Falha na leitura do cache não interrompe a consulta ao provedor externo
 ok 4 - Weather Use Cases (RN-07)
 
 1..4
-# tests 18
+# tests 21
 # suites 3
-# pass 18
+# pass 21
 # fail 0
 # cancelled 0
 # skipped 0
@@ -340,7 +352,7 @@ Caso já possua o MongoDB instalado localmente ou utilize uma instância na nuve
 
 ---
 
-## Carga Inicial de Dados (Seed)
+## Carga Inicial de Dados (Seed Não-Destrutivo)
 
 O projeto inclui um script de seed completo ([src/shared/database/seed.ts](file:///src/shared/database/seed.ts)) que popula o banco com **10 locais de demonstração** abrangendo todas as categorias e ambientes:
 
@@ -355,11 +367,16 @@ O projeto inclui um script de seed completo ([src/shared/database/seed.ts](file:
 9. **Lagoa Rodrigo de Freitas** (`lake`, `urban` — Rio de Janeiro, RJ)
 10. **Reserva Biológica de Paranapiacaba** (`nature_reserve`, `nature` — Santo André, SP)
 
-Para executar o seed a qualquer momento:
+### Execução Segura e Opções:
 
-```bash
-npm run seed
-```
+- **Modo Seguro (Padrão):** O script verifica se o local já existe antes de inserir, **nunca apagando dados existentes**:
+  ```bash
+  npm run seed
+  ```
+- **Modo Reset Completo (`--clean`):** Caso queira explicitamente limpar a coleção e redefinir o catálogo:
+  ```bash
+  npm run seed -- --clean
+  ```
 
 ---
 

@@ -1,6 +1,8 @@
 import express, { type Request, type Response } from "express";
 import swaggerUi from "swagger-ui-express";
 import { connectToDatabase } from "./shared/database/mongoClient.js";
+import { MongoPlaceRepository } from "./modules/places/infrastructure/MongoPlaceRepository.js";
+import { MongoWeatherCacheRepository } from "./modules/weather/infrastructure/MongoWeatherCacheRepository.js";
 import { placesRouter } from "./modules/places/presentation/placesRouter.js";
 import { errorHandler } from "./shared/middlewares/errorHandler.js";
 import { openApiSpec } from "./docs/openapi.js";
@@ -11,7 +13,12 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 
 export async function initializeApp(): Promise<void> {
-  await connectToDatabase();
+  const db = await connectToDatabase();
+  // Ensure required indexes exist before traffic is accepted
+  const placesRepo = new MongoPlaceRepository(db);
+  await placesRepo.ensureIndexes();
+  const weatherRepo = new MongoWeatherCacheRepository(db);
+  await weatherRepo.ensureIndexes();
 }
 
 // ---------------------------------------------------------------------------

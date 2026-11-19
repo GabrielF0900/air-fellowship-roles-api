@@ -117,4 +117,22 @@ describe("Weather Use Cases (RN-07)", () => {
       },
     );
   });
+
+  it("RN-07: Falha na leitura do cache não interrompe a consulta ao provedor externo", async () => {
+    const service = new MockOpenMeteoService();
+    const failingCache: WeatherCacheRepository = {
+      async get() {
+        throw new Error("MongoDB connection timeout in cache");
+      },
+      async set() {
+        throw new Error("MongoDB write failed");
+      },
+    };
+    const useCase = new GetWeatherForecastUseCase(service, failingCache);
+
+    const forecast = await useCase.execute(-23.58, -46.65);
+    assert.equal(service.callCount, 1);
+    assert.ok(forecast.temperature);
+    assert.match(forecast.attribution, /Open-Meteo/);
+  });
 });

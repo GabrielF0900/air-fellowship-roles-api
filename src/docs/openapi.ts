@@ -435,7 +435,7 @@ export const openApiSpec = {
       UpdatePlaceInput: {
         type: "object",
         description:
-          "Payload para edição parcial de um local. Pelo menos um campo deve ser enviado. O campo de descrição pode ser enviado como `shortDescription` ou `description`.",
+          "Payload para edição parcial de um local. Pelo menos um campo deve ser enviado. O campo de descrição pode ser enviado como `shortDescription` ou `description`. Se for atualizar coordenadas, `lat` e `lon` devem ser fornecidos juntos obrigatoriamente.",
         properties: {
           name: { type: "string", minLength: 3, maxLength: 100 },
           shortDescription: {
@@ -454,8 +454,18 @@ export const openApiSpec = {
           },
           category: { $ref: "#/components/schemas/PlaceCategory" },
           environment: { $ref: "#/components/schemas/PlaceEnvironment" },
-          lat: { type: "number", minimum: -90, maximum: 90 },
-          lon: { type: "number", minimum: -180, maximum: 180 },
+          lat: {
+            type: "number",
+            minimum: -90,
+            maximum: 90,
+            description: "Latitude. Deve ser enviada em conjunto com `lon`.",
+          },
+          lon: {
+            type: "number",
+            minimum: -180,
+            maximum: 180,
+            description: "Longitude. Deve ser enviada em conjunto com `lat`.",
+          },
         },
       },
       Place: {
@@ -515,7 +525,7 @@ export const openApiSpec = {
       WeatherForecast: {
         type: "object",
         description:
-          "Previsão meteorológica obtida via Open-Meteo (endpoint hourly, primeiro intervalo do dia).",
+          "Previsão meteorológica agregada diária obtida via Open-Meteo Forecast API.",
         properties: {
           date: {
             type: "string",
@@ -525,17 +535,17 @@ export const openApiSpec = {
           temperature: {
             type: "object",
             description:
-              "Temperatura do primeiro intervalo horário do dia. `max` e `min` refletem o mesmo valor pois o endpoint `/forecast` hourly não agrega máx/mín diários.",
+              "Temperaturas máxima e mínima diárias agregadas obtidas da Open-Meteo.",
             properties: {
               max: {
                 type: "number",
-                description: "Temperatura no primeiro intervalo horário (°C)",
-                example: 26.5,
+                description: "Temperatura máxima diária esperada (°C)",
+                example: 28.5,
               },
               min: {
                 type: "number",
-                description: "Mesmo valor que `max` neste endpoint",
-                example: 26.5,
+                description: "Temperatura mínima diária esperada (°C)",
+                example: 18.2,
               },
               unit: { type: "string", example: "°C" },
             },
@@ -546,14 +556,15 @@ export const openApiSpec = {
             properties: {
               sum: {
                 type: "number",
-                description: "Precipitação do primeiro intervalo horário (mm)",
-                example: 0.0,
+                description:
+                  "Volume total de precipitação diária acumulada (mm)",
+                example: 1.5,
               },
               probability: {
                 type: "number",
                 description:
-                  "Sempre 0 — probabilidade de precipitação não está disponível no endpoint hourly",
-                example: 0,
+                  "Probabilidade máxima de precipitação durante o dia (0 a 100%)",
+                example: 45,
               },
               unit: { type: "string", example: "mm" },
             },

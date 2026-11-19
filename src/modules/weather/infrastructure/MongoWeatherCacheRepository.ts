@@ -46,7 +46,7 @@ export class MongoWeatherCacheRepository implements WeatherCacheRepository {
   // ---------------------------------------------------------------------------
 
   async get(lat: number, lon: number): Promise<WeatherForecast | null> {
-    await this.ensureIndex();
+    await this.ensureIndexes();
     const doc = await this.collection.findOne({ _id: this.cacheKey(lat, lon) });
     return doc?.forecast ?? null;
   }
@@ -56,7 +56,7 @@ export class MongoWeatherCacheRepository implements WeatherCacheRepository {
     lon: number,
     forecast: WeatherForecast,
   ): Promise<void> {
-    await this.ensureIndex();
+    await this.ensureIndexes();
     const key = this.cacheKey(lat, lon);
     const doc: WeatherCacheDocument = {
       _id: key,
@@ -79,21 +79,17 @@ export class MongoWeatherCacheRepository implements WeatherCacheRepository {
 
   /**
    * Ensures the TTL index on `createdAt` exists.
-   * Idempotent — only runs once per repository instance.
+   * Throws if index creation fails, ensuring the infrastructure is verified.
    */
-  private async ensureIndex(): Promise<void> {
+  async ensureIndexes(): Promise<void> {
     if (this.indexEnsured) return;
-    try {
-      await this.collection.createIndex(
-        { createdAt: 1 },
-        {
-          expireAfterSeconds: env.WEATHER_CACHE_TTL_SECONDS,
-          name: "weather_cache_ttl",
-        },
-      );
-      this.indexEnsured = true;
-    } catch {
-      // Best-effort index creation
-    }
+    await this.collection.createIndex(
+      { createdAt: 1 },
+      {
+        expireAfterSeconds: env.WEATHER_CACHE_TTL_SECONDS,
+        name: "weather_cache_ttl",
+      },
+    );
+    this.indexEnsured = true;
   }
 }

@@ -4,23 +4,24 @@ import type { WeatherForecast } from "../domain/Weather.js";
 import type { WeatherService } from "../application/ports/WeatherPorts.js";
 
 // ---------------------------------------------------------------------------
-// Open-Meteo API response shapes (minimal, only what we use)
+// Open-Meteo API response shapes
 // ---------------------------------------------------------------------------
 
 interface OpenMeteoResponse {
-  hourly: {
-    time: string[];
-    temperature_2m: number[];
-    precipitation: number[];
-  };
-  hourly_units: {
-    temperature_2m: string;
-    precipitation: string;
-  };
   daily: {
     time: string[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    precipitation_sum: number[];
+    precipitation_probability_max: number[];
     sunrise: string[];
     sunset: string[];
+  };
+  daily_units?: {
+    temperature_2m_max?: string;
+    temperature_2m_min?: string;
+    precipitation_sum?: string;
+    precipitation_probability_max?: string;
   };
 }
 
@@ -33,15 +34,18 @@ const ATTRIBUTION =
 
 export class OpenMeteoService implements WeatherService {
   /**
-   * Fetches a one-day weather forecast for the given coordinates.
+   * Fetches a one-day weather forecast for the given coordinates using
+   * the daily aggregated metrics from Open-Meteo.
    * Throws ExternalServiceError on rate-limiting (429) or server errors (5xx).
    */
   async getForecast(lat: number, lon: number): Promise<WeatherForecast> {
     const url = new URL(`${env.OPEN_METEO_BASE_URL}/forecast`);
     url.searchParams.set("latitude", lat.toString());
     url.searchParams.set("longitude", lon.toString());
-    url.searchParams.set("hourly", "temperature_2m,precipitation");
-    url.searchParams.set("daily", "sunrise,sunset");
+    url.searchParams.set(
+      "daily",
+      "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset",
+    );
     url.searchParams.set("timezone", "auto");
     url.searchParams.set("forecast_days", "1");
 
@@ -72,27 +76,29 @@ export class OpenMeteoService implements WeatherService {
 
     const data = (await response.json()) as OpenMeteoResponse;
 
-    // Use first element of hourly arrays for current conditions
-    const temperature = data.hourly.temperature_2m[0] ?? 0;
-    const precipitation = data.hourly.precipitation[0] ?? 0;
-    const temperatureUnit = data.hourly_units?.temperature_2m ?? "°C";
-    const precipitationUnit = data.hourly_units?.precipitation ?? "mm";
+    const date = data.daily?.time?.[0] ?? new Date().toISOString().slice(0, 10);
+    const maxTemp = data.daily?.temperature_2m_max?.[0] ?? 0;
+    const minTemp = data.daily?.temperature_2m_min?.[0] ?? 0;
+    const tempUnit = data.daily_units?.temperature_2m_max ?? "°C";
 
-    const date = data.daily.time[0] ?? new Date().toISOString().slice(0, 10);
-    const sunrise = data.daily.sunrise[0] ?? "";
-    const sunset = data.daily.sunset[0] ?? "";
+    const precipSum = data.daily?.precipitation_sum?.[0] ?? 0;
+    const precipProb = data.daily?.precipitation_probability_max?.[0] ?? 0;
+    const precipUnit = data.daily_units?.precipitation_sum ?? "mm";
+
+    const sunrise = data.daily?.sunrise?.[0] ?? "";
+    const sunset = data.daily?.sunset?.[0] ?? "";
 
     return {
       date,
       precipitation: {
-        sum: precipitation,
-        probability: 0, // hourly endpoint does not provide probability
-        unit: precipitationUnit,
+        sum: precipSum,
+        probability: precipProb,
+        unit: precipUnit,
       },
       temperature: {
-        max: temperature,
-        min: temperature,
-        unit: temperatureUnit,
+        max: maxTemp,
+        min: minTemp,
+        unit: tempUnit,
       },
       sunrise,
       sunset,

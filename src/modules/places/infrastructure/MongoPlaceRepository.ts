@@ -1,4 +1,4 @@
-import { Collection, type Db, ObjectId } from "mongodb";
+import { Collection, type Db, type Filter, ObjectId } from "mongodb";
 import { getDb } from "../../../shared/database/mongoClient.js";
 import type {
   PlaceCategory,
@@ -7,7 +7,10 @@ import type {
   UpdatePlaceInput,
   PlaceFilters,
 } from "../domain/Place.js";
-import type { PlaceRepository } from "../application/ports/PlaceRepository.js";
+import type {
+  PlaceRepository,
+  UpdatePlaceCondition,
+} from "../application/ports/PlaceRepository.js";
 
 export class MongoPlaceRepository implements PlaceRepository {
   private _collection: Collection<PlaceDocument> | null = null;
@@ -30,19 +33,16 @@ export class MongoPlaceRepository implements PlaceRepository {
   }
 
   /**
-   * Ensures the 2dsphere index on `location` is created.
+   * Ensures the mandatory 2dsphere index on `location` is created.
+   * Throws if index creation fails, ensuring the infrastructure is verified.
    */
   async ensureIndexes(): Promise<void> {
     if (this.indexEnsured) return;
-    try {
-      await this.collection.createIndex(
-        { location: "2dsphere" },
-        { name: "places_location_2dsphere" },
-      );
-      this.indexEnsured = true;
-    } catch {
-      // Best-effort index creation
-    }
+    await this.collection.createIndex(
+      { location: "2dsphere" },
+      { name: "places_location_2dsphere" },
+    );
+    this.indexEnsured = true;
   }
 
   // ---------------------------------------------------------------------------
@@ -135,10 +135,20 @@ export class MongoPlaceRepository implements PlaceRepository {
   async update(
     id: string,
     input: UpdatePlaceInput,
+    condition?: UpdatePlaceCondition,
   ): Promise<PlaceDocument | null> {
     if (!ObjectId.isValid(id)) return null;
 
     const now = new Date();
+    const filter: Record<string, unknown> = { _id: new ObjectId(id) };
+
+    if (condition?.notEditedSince) {
+      filter["$or"] = [
+        { lastEditedAt: { $exists: false } },
+        { lastEditedAt: { $lt: condition.notEditedSince } },
+      ];
+    }
+
     const $set: Partial<PlaceDocument> & Record<string, unknown> = {
       updatedAt: now,
       lastEditedAt: now,
@@ -154,7 +164,7 @@ export class MongoPlaceRepository implements PlaceRepository {
     if (input.tags !== undefined) $set["tags"] = input.tags;
 
     const result = await this.collection.findOneAndUpdate(
-      { _id: new ObjectId(id) },
+      filter as Filter<PlaceDocument>,
       { $set },
       { returnDocument: "after" },
     );

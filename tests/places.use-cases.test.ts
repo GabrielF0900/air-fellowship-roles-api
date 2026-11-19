@@ -6,7 +6,10 @@ import { GetPlaceByIdUseCase } from "../src/modules/places/application/GetPlaceB
 import { ListPlacesUseCase } from "../src/modules/places/application/ListPlacesUseCase.js";
 import { UpdatePlaceUseCase } from "../src/modules/places/application/UpdatePlaceUseCase.js";
 import { DeletePlaceUseCase } from "../src/modules/places/application/DeletePlaceUseCase.js";
-import type { PlaceRepository } from "../src/modules/places/application/ports/PlaceRepository.js";
+import type {
+  PlaceRepository,
+  UpdatePlaceCondition,
+} from "../src/modules/places/application/ports/PlaceRepository.js";
 import type {
   CreatePlaceInput,
   PlaceCategory,
@@ -100,11 +103,18 @@ class InMemoryPlaceRepository implements PlaceRepository {
   async update(
     id: string,
     input: UpdatePlaceInput,
+    condition?: UpdatePlaceCondition,
   ): Promise<PlaceDocument | null> {
     const index = this.places.findIndex((p) => p._id.toString() === id);
     if (index === -1) return null;
 
     const existing = this.places[index];
+    if (condition?.notEditedSince && existing.lastEditedAt) {
+      if (existing.lastEditedAt >= condition.notEditedSince) {
+        return null;
+      }
+    }
+
     const updated: PlaceDocument = {
       ...existing,
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -348,6 +358,37 @@ describe("Places Use Cases", () => {
         return true;
       },
     );
+  });
+
+  it("RN-05: Protege atomicamente contra edições simultâneas concorrentes", async () => {
+    const repo = new InMemoryPlaceRepository();
+    const createUseCase = new CreatePlaceUseCase(repo);
+    const updateUseCase = new UpdatePlaceUseCase(repo);
+
+    const created = await createUseCase.execute({
+      name: "Parque Linear",
+      description: "Parque ao longo do córrego com pista de caminhada.",
+      category: "park",
+      environment: "urban",
+      location: { type: "Point", coordinates: [-46.7, -23.5] },
+    });
+    const id = created._id.toString();
+
+    // Dispara duas edições simultâneas concorrentes com Promise.allSettled
+    const results = await Promise.allSettled([
+      updateUseCase.execute(id, { description: "Primeira edição concorrente" }),
+      updateUseCase.execute(id, { description: "Segunda edição concorrente" }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+
+    // Exatamente uma deve ser aceita e a outra deve ser rejeitada pelo lock atômico
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    const error = (rejected[0] as PromiseRejectedResult).reason as Error;
+    assert.ok(error instanceof BadRequestError);
+    assert.match(error.message, /already been edited today/);
   });
 
   it("RN-06: Exclui um local existente (hard delete) e falha em segunda exclusão", async () => {

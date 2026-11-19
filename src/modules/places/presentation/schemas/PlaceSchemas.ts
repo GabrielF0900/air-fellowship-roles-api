@@ -43,7 +43,17 @@ export const UpdatePlaceSchema = z
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field must be provided for update",
-  });
+  })
+  .refine(
+    (data) =>
+      (data.lat === undefined && data.lon === undefined) ||
+      (data.lat !== undefined && data.lon !== undefined),
+    {
+      message:
+        "Both 'lat' and 'lon' must be provided together when updating coordinates",
+      path: ["lat"],
+    },
+  );
 
 export type UpdatePlaceBody = z.infer<typeof UpdatePlaceSchema>;
 
