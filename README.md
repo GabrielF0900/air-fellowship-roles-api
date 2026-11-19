@@ -2,7 +2,7 @@
 
 API REST de catálogo e descoberta de locais com conexão com a natureza (ambientes naturais e urbanos) desenvolvida para o desafio técnico **AI/R Fellowship — Fase 1**.
 
-O projeto conta com persistência geoespacial no MongoDB (índice `2dsphere`), algoritmo determinístico de deduplicação, restrições temporais de edição (UTC), integração meteorológica resiliente com a Open-Meteo sob licença CC BY 4.0 (com cache e fallback), documentação interativa OpenAPI 3.1 / Swagger UI, suíte de 18 testes automatizados, coleção Postman pronta para importação e orquestração via Docker Compose.
+O projeto conta com persistência geoespacial no MongoDB (índice `2dsphere`), algoritmo determinístico de deduplicação, restrições temporais de edição (UTC), integração meteorológica resiliente com a Open-Meteo sob licença CC BY 4.0 (com validação estrita Zod sem fallbacks artificiais, cache e fallback), documentação interativa OpenAPI 3.1 / Swagger UI, suíte de 38 testes automatizados (unitários e integração real), coleção Postman pronta para importação e orquestração via Docker Compose.
 
 ---
 
@@ -22,7 +22,7 @@ O projeto conta com persistência geoespacial no MongoDB (índice `2dsphere`), a
 - [Documentação OpenAPI 3.1 e Swagger UI](#documentação-openapi-31-e-swagger-ui)
 - [Coleção de Testes no Postman](#coleção-de-testes-no-postman)
 - [Interface Visual do Banco (Mongo Express)](#interface-visual-do-banco-mongo-express)
-- [Suíte de Testes Automatizados (18/18 Passando)](#suíte-de-testes-automatizados-1818-passando)
+- [Suíte de Testes Automatizados (38/38 Passando)](#suíte-de-testes-automatizados-3838-passando)
 - [Como Executar o Projeto](#como-executar-o-projeto)
   - [Opção 1: Via Docker Compose (Recomendado)](#opção-1-via-docker-compose-recomendado)
   - [Opção 2: Execução Local Direta (Sem Docker)](#opção-2-execução-local-direta-sem-docker)
@@ -44,11 +44,11 @@ Todo o conteúdo é público nesta versão, validações de entrada são rigoros
 
 ## Tecnologias Utilizadas
 
-- **Runtime:** [Node.js 22 LTS](https://nodejs.org/) (fixado em `.nvmrc`).
+- **Runtime:** [Node.js 22 LTS](https://nodejs.org/) (fixado em `.nvmrc` como `22.22.0`).
 - **Linguagem:** [TypeScript 5.9](https://www.typescriptlang.org/) com tipagem estrita e módulos ECMAScript nativos (`NodeNext`).
 - **Framework Web:** [Express 5](https://expressjs.com/) para roteamento HTTP REST de alta performance.
-- **Banco de Dados:** [MongoDB](https://www.mongodb.com/) oficial (`mongodb` driver v6) com indexação geoespacial `2dsphere` e índice TTL de expiração automática.
-- **Validação de Dados:** [Zod 3](https://zod.dev/) para validação estrita de esquemas em tempo de execução e parsing lazy de variáveis de ambiente.
+- **Banco de Dados:** [MongoDB](https://www.mongodb.com/) oficial (`mongodb` driver v7.9) com indexação geoespacial `2dsphere` e índice TTL de expiração automática.
+- **Validação de Dados:** [Zod 3](https://zod.dev/) para validação estrita de esquemas em tempo de execução, parsing lazy de variáveis de ambiente e validação rigorosa de respostas externas da Open-Meteo.
 - **Documentação de API:** [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) e [Swagger UI Express](https://github.com/scottie1984/swagger-ui-express).
 - **Provedor Meteorológico:** [Open-Meteo Forecast API](https://open-meteo.com/) (sob licença livre CC BY 4.0).
 - **Testes Automatizados:** Test Runner nativo do Node.js (`node:test`) integrado ao [tsx](https://github.com/privatenumber/tsx).
@@ -181,6 +181,9 @@ Se for submetido um local da **mesma categoria**, em um raio de até **100 metro
   - Probabilidade máxima de precipitação (`precipitation_probability_max` em %);
   - Horários precisos de nascer e pôr do sol (`sunrise`, `sunset`);
   - Atribuição sob licença CC BY 4.0.
+- **Validação Estrita com Zod (`OpenMeteoDailyResponseSchema`):**
+  - **Sem fallbacks artificiais:** Não utiliza valores substitutos (como temperatura zero, precipitação zero ou strings vazias) para mascarar dados incompletos ou ausentes da API externa.
+  - Se a resposta externa não contiver todos os campos obrigatórios com valores finitos e datas válidas, lança explicitamente `ExternalServiceError`, evitando corromper as informações de domínio.
 - **Cache Otimizado:** Armazena previsões no MongoDB (`weather_cache`) chaveadas por coordenadas arredondadas a **2 casas decimais** (`{lat.toFixed(2)}_{lon.toFixed(2)}`), com expiração automática via índice TTL de **1 hora** (`WEATHER_CACHE_TTL_SECONDS=3600`).
 - **Tolerância a Falhas no Cache:** Falhas temporárias na leitura ou escrita do cache não bloqueiam o fluxo do usuário; a API faz fallback transparente para a Open-Meteo.
 - **Resiliência a Falhas Externas:** Em caso de limite de taxa do Open-Meteo (429) ou falha temporária do provedor (5xx), responde com **HTTP 502 Bad Gateway** limpo e estruturado.
@@ -237,13 +240,33 @@ Nesse painel é possível:
 
 ---
 
-## Suíte de Testes Automatizados (21/21 Passando)
+## Suíte de Testes Automatizados (38/38 Passando)
 
-A suíte de testes foi construída com o Test Runner nativo do Node.js (`node:test`) em conjunto com `tsx`, proporcionando execução ultrarrápida sem necessidade de instalar Jest ou Mocha:
+A suíte de testes foi construída com o Test Runner nativo do Node.js (`node:test`) em conjunto com `tsx`, proporcionando execução ultrarrápida sem dependências pesadas de frameworks externos:
 
 ```bash
+# Executa todos os 38 testes (unitários, casos de uso, validação meteorológica e integração MongoDB)
 npm test
+
+# Executa apenas os testes unitários e de casos de uso (não requer banco externo)
+npm run test:unit
+
+# Executa os testes de integração direta contra o MongoDB real
+npm run test:integration
 ```
+
+### Cobertura da Suíte
+
+1. **Health Check (`tests/health.test.ts`):** Validação de disponibilidade do serviço HTTP sem dependência de banco de dados (1 teste).
+2. **Validação Estrita Open-Meteo (`tests/open-meteo.service.test.ts`):** Validação com Zod de campos obrigatórios, rejeição de ausência de dados, detecção de valores não-finitos, erros HTTP 429 e 500, e ausência de fallbacks artificiais (11 testes).
+3. **Casos de Uso de Locais (`tests/places.use-cases.test.ts`):** RN-01 a RN-06 com repositório em memória, testando compatibilidade, duplicidade, limite diário atômico UTC e hard delete (9 testes).
+4. **Casos de Uso Meteorológicos (`tests/weather.use-cases.test.ts`):** RN-07 com arredondamento de coordenadas a 2 casas, cache e tolerância a falhas (4 testes).
+5. **Integração HTTP REST (`tests/places.api.test.ts`):** Ciclo completo via chamadas HTTP reais na camada Express (7 testes).
+6. **Integração com MongoDB Real (`tests/integration/mongo.integration.test.ts`):** Operações reais no banco de dados (6 testes):
+   - **A. Persistência de Locais:** Ciclo completo CRUD diretamente no MongoDB;
+   - **B. Geolocalização:** Criação e garantia do índice `2dsphere`, armazenamento GeoJSON `[lon, lat]`, consulta de proximidade `$geoWithin` / `$centerSphere` e rejeição de duplicatas RN-03 a $\le 100\text{ m}$;
+   - **C. Concorrência Atômica RN-05:** Disparo de requisições simultâneas reais contra o MongoDB comprovando que apenas 1 atualização é aceita no mesmo dia UTC;
+   - **D. Cache e Índice TTL:** Persistência de previsões e validação do índice TTL com expiração automática de 3600 segundos.
 
 ### Resultados da Execução dos Testes:
 
@@ -251,6 +274,27 @@ npm test
 TAP version 13
 # Subtest: GET /health returns the HTTP service status without MongoDB
 ok 1 - GET /health returns the HTTP service status without MongoDB
+
+# Subtest: MongoDB Real Integration Tests
+    ok 1 - A. Persistência de locais (CRUD no MongoDB real)
+    ok 2 - B. Geolocalização e índice 2dsphere
+    ok 3 - C. RN-05 — Limite diário de edição atômico sob concorrência real
+    ok 4 - D. Cache meteorológico e índice TTL no MongoDB real
+ok 2 - MongoDB Real Integration Tests
+
+# Subtest: OpenMeteoService — Strict Validation & Error Handling
+    ok 1 - retorna WeatherForecast completo e tipado em resposta meteorológica válida
+    ok 2 - lança ExternalServiceError na ausência de temperatura máxima
+    ok 3 - lança ExternalServiceError na ausência de temperatura mínima
+    ok 4 - lança ExternalServiceError na ausência de volume de precipitação
+    ok 5 - lança ExternalServiceError na ausência de probabilidade de precipitação
+    ok 6 - lança ExternalServiceError na ausência de nascer do sol ou pôr do sol
+    ok 7 - lança ExternalServiceError quando valores numéricos não forem finitos (NaN, Infinity, strings)
+    ok 8 - lança ExternalServiceError em resposta com erro HTTP 429 (Rate Limit)
+    ok 9 - lança ExternalServiceError em resposta com erro HTTP 500 (Server Error)
+    ok 10 - lança ExternalServiceError quando a resposta externa tiver estrutura inesperada ou vazia
+    ok 11 - schema rejeita diretamente dados incompletos ou formatos de data inválidos
+ok 3 - OpenMeteoService — Strict Validation & Error Handling
 
 # Subtest: Places HTTP REST API Integration
     ok 1 - GET /api/docs/json returns valid OpenAPI 3.1 schema
@@ -260,7 +304,7 @@ ok 1 - GET /health returns the HTTP service status without MongoDB
     ok 5 - GET /places lists places with pagination and filtering (RN-02)
     ok 6 - GET /places/:id and PATCH /places/:id and DELETE /places/:id lifecycle (RN-02, RN-04, RN-05, RN-06)
     ok 7 - PATCH /places/:id rejects partial coordinates when only lat or lon is provided (422)
-ok 2 - Places HTTP REST API Integration
+ok 4 - Places HTTP REST API Integration
 
 # Subtest: Places Use Cases
     ok 1 - RN-01: Cadastra um local válido com categoria e ambiente compatíveis
@@ -272,19 +316,19 @@ ok 2 - Places HTTP REST API Integration
     ok 7 - RN-04 & RN-05: Permite editar campos e impede mais de uma edição no mesmo dia UTC
     ok 8 - RN-05: Protege atomicamente contra edições simultâneas concorrentes
     ok 9 - RN-06: Exclui um local existente (hard delete) e falha em segunda exclusão
-ok 3 - Places Use Cases
+ok 5 - Places Use Cases
 
 # Subtest: Weather Use Cases (RN-07)
     ok 1 - RN-07: Obtém previsão com precipitação, temperatura, sol e atribuição CC BY 4.0
     ok 2 - RN-07: Utiliza cache para coordenadas arredondadas a 2 casas decimais
     ok 3 - RN-07: Propaga ExternalServiceError em caso de falha externa (429 / 5xx)
     ok 4 - RN-07: Falha na leitura do cache não interrompe a consulta ao provedor externo
-ok 4 - Weather Use Cases (RN-07)
+ok 6 - Weather Use Cases (RN-07)
 
-1..4
-# tests 21
-# suites 3
-# pass 21
+1..6
+# tests 38
+# suites 9
+# pass 38
 # fail 0
 # cancelled 0
 # skipped 0
@@ -382,17 +426,19 @@ O projeto inclui um script de seed completo ([src/shared/database/seed.ts](file:
 
 ## Scripts npm
 
-| Comando                | Descrição                                                                               |
-| :--------------------- | :-------------------------------------------------------------------------------------- |
-| `npm run dev`          | Inicia o servidor HTTP em modo de desenvolvimento com hot-reload (`tsx watch`).         |
-| `npm run seed`         | Popula o banco com 10 locais de demonstração de diversas categorias.                    |
-| `npm run build`        | Compila o código TypeScript para a pasta `dist/`.                                       |
-| `npm start`            | Inicia o servidor em modo de produção a partir de `dist/server.js`.                     |
-| `npm test`             | Executa a suíte de 18 testes automatizados (unitários, casos de uso e integração REST). |
-| `npm run typecheck`    | Executa a checagem rigorosa de tipos TypeScript sem emitir arquivos (`tsc --noEmit`).   |
-| `npm run lint`         | Executa a verificação estática de código com o ESLint.                                  |
-| `npm run format`       | Corrige a formatação de todo o projeto automaticamente via Prettier.                    |
-| `npm run format:check` | Verifica se todos os arquivos estão em conformidade com o Prettier.                     |
+| Comando                    | Descrição                                                                                             |
+| :------------------------- | :---------------------------------------------------------------------------------------------------- |
+| `npm run dev`              | Inicia o servidor HTTP em modo de desenvolvimento com hot-reload (`tsx watch`).                       |
+| `npm run seed`             | Popula o banco com 10 locais de demonstração de diversas categorias.                                  |
+| `npm run build`            | Compila o código TypeScript para a pasta `dist/`.                                                     |
+| `npm start`                | Inicia o servidor em modo de produção a partir de `dist/server.js`.                                   |
+| `npm test`                 | Executa a suíte completa de 38 testes automatizados (unitários, regras de negócio e integração real). |
+| `npm run test:unit`        | Executa os testes unitários e de casos de uso (não requer serviço de banco externo).                  |
+| `npm run test:integration` | Executa os testes de integração direta contra o MongoDB real.                                         |
+| `npm run typecheck`        | Executa a checagem rigorosa de tipos TypeScript sem emitir arquivos (`tsc --noEmit`).                 |
+| `npm run lint`             | Executa a verificação estática de código com o ESLint.                                                |
+| `npm run format`           | Corrige a formatação de todo o projeto automaticamente via Prettier.                                  |
+| `npm run format:check`     | Verifica se todos os arquivos estão em conformidade com o Prettier.                                   |
 
 ---
 
@@ -490,13 +536,13 @@ _Retorna HTTP 204 No Content._
 
 ## Qualidade e CI/CD
 
-O repositório possui uma pipeline de Integração Contínua configurada no GitHub Actions (`.github/workflows/ci.yml`), executando a cada push ou pull request na branch `main`:
+O repositório possui uma pipeline de Integração Contínua configurada no GitHub Actions (`.github/workflows/ci.yml`), executando automaticamente a cada push ou pull request nas branches `main` e `funcionalidades`:
 
 1. `npm run typecheck` — 0 erros de tipos
 2. `npm run lint` — 0 warnings ou erros
 3. `npm run format:check` — 100% de conformidade com Prettier
 4. `npm run build` — Compilação sem falhas
-5. `npm test` — 18/18 testes passando
+5. `npm test` — 38/38 testes passando (com serviço MongoDB nativo rodando no container da CI)
 
 ---
 
