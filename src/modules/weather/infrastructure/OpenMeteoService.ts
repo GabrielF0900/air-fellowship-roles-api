@@ -1,29 +1,75 @@
+import { z } from "zod";
 import { ExternalServiceError } from "../../../shared/errors/AppError.js";
 import { env } from "../../../config/env.js";
 import type { WeatherForecast } from "../domain/Weather.js";
 import type { WeatherService } from "../application/ports/WeatherPorts.js";
 
 // ---------------------------------------------------------------------------
-// Open-Meteo API response shapes
+// Open-Meteo API validation schema (strict, no artificial fallbacks)
 // ---------------------------------------------------------------------------
 
-interface OpenMeteoResponse {
-  daily: {
-    time: string[];
-    temperature_2m_max: number[];
-    temperature_2m_min: number[];
-    precipitation_sum: number[];
-    precipitation_probability_max: number[];
-    sunrise: string[];
-    sunset: string[];
-  };
-  daily_units?: {
-    temperature_2m_max?: string;
-    temperature_2m_min?: string;
-    precipitation_sum?: string;
-    precipitation_probability_max?: string;
-  };
-}
+export const OpenMeteoDailyResponseSchema = z.object({
+  daily: z.object({
+    time: z
+      .array(z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Invalid date format"))
+      .min(1, "Missing date time entry"),
+    temperature_2m_max: z
+      .array(z.number().finite("Max temperature must be a finite number"))
+      .min(1, "Missing max temperature entry"),
+    temperature_2m_min: z
+      .array(z.number().finite("Min temperature must be a finite number"))
+      .min(1, "Missing min temperature entry"),
+    precipitation_sum: z
+      .array(
+        z
+          .number()
+          .finite("Precipitation sum must be a finite number")
+          .nonnegative("Precipitation sum cannot be negative"),
+      )
+      .min(1, "Missing precipitation sum entry"),
+    precipitation_probability_max: z
+      .array(
+        z
+          .number()
+          .finite("Precipitation probability must be a finite number")
+          .min(0, "Precipitation probability cannot be less than 0")
+          .max(100, "Precipitation probability cannot exceed 100"),
+      )
+      .min(1, "Missing precipitation probability entry"),
+    sunrise: z
+      .array(
+        z
+          .string()
+          .regex(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/,
+            "Invalid sunrise ISO-8601 format",
+          ),
+      )
+      .min(1, "Missing sunrise entry"),
+    sunset: z
+      .array(
+        z
+          .string()
+          .regex(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/,
+            "Invalid sunset ISO-8601 format",
+          ),
+      )
+      .min(1, "Missing sunset entry"),
+  }),
+  daily_units: z
+    .object({
+      temperature_2m_max: z.string().optional(),
+      temperature_2m_min: z.string().optional(),
+      precipitation_sum: z.string().optional(),
+      precipitation_probability_max: z.string().optional(),
+    })
+    .optional(),
+});
+
+export type OpenMeteoDailyResponse = z.infer<
+  typeof OpenMeteoDailyResponseSchema
+>;
 
 const ATTRIBUTION =
   "Weather data from Open-Meteo (CC BY 4.0) — https://open-meteo.com/";
@@ -36,7 +82,8 @@ export class OpenMeteoService implements WeatherService {
   /**
    * Fetches a one-day weather forecast for the given coordinates using
    * the daily aggregated metrics from Open-Meteo.
-   * Throws ExternalServiceError on rate-limiting (429) or server errors (5xx).
+   * Throws ExternalServiceError on rate-limiting (429), server errors (5xx),
+   * or when the upstream response fails validation (incomplete or missing fields).
    */
   async getForecast(lat: number, lon: number): Promise<WeatherForecast> {
     const url = new URL(`${env.OPEN_METEO_BASE_URL}/forecast`);
@@ -74,34 +121,41 @@ export class OpenMeteoService implements WeatherService {
       );
     }
 
-    const data = (await response.json()) as OpenMeteoResponse;
+    let rawJson: unknown;
+    try {
+      rawJson = await response.json();
+    } catch (cause) {
+      throw new ExternalServiceError(
+        `Failed to parse Open-Meteo response as JSON: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
 
-    const date = data.daily?.time?.[0] ?? new Date().toISOString().slice(0, 10);
-    const maxTemp = data.daily?.temperature_2m_max?.[0] ?? 0;
-    const minTemp = data.daily?.temperature_2m_min?.[0] ?? 0;
-    const tempUnit = data.daily_units?.temperature_2m_max ?? "°C";
+    const parseResult = OpenMeteoDailyResponseSchema.safeParse(rawJson);
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("; ");
+      throw new ExternalServiceError(
+        `Incomplete or invalid weather data received from Open-Meteo: ${issues}`,
+      );
+    }
 
-    const precipSum = data.daily?.precipitation_sum?.[0] ?? 0;
-    const precipProb = data.daily?.precipitation_probability_max?.[0] ?? 0;
-    const precipUnit = data.daily_units?.precipitation_sum ?? "mm";
-
-    const sunrise = data.daily?.sunrise?.[0] ?? "";
-    const sunset = data.daily?.sunset?.[0] ?? "";
+    const { daily, daily_units } = parseResult.data;
 
     return {
-      date,
+      date: daily.time[0]!,
       precipitation: {
-        sum: precipSum,
-        probability: precipProb,
-        unit: precipUnit,
+        sum: daily.precipitation_sum[0]!,
+        probability: daily.precipitation_probability_max[0]!,
+        unit: daily_units?.precipitation_sum ?? "mm",
       },
       temperature: {
-        max: maxTemp,
-        min: minTemp,
-        unit: tempUnit,
+        max: daily.temperature_2m_max[0]!,
+        min: daily.temperature_2m_min[0]!,
+        unit: daily_units?.temperature_2m_max ?? "°C",
       },
-      sunrise,
-      sunset,
+      sunrise: daily.sunrise[0]!,
+      sunset: daily.sunset[0]!,
       attribution: ATTRIBUTION,
     };
   }
