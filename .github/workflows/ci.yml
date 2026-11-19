@@ -52,10 +52,13 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Run MongoDB real integration tests
+        env:
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/airdesafio_integration_test
+        run: npm run test:integration
+
       - name: Build application
         run: npm run build
-
-      - name: Run automated tests
-        env:
-          MONGODB_URI: mongodb://127.0.0.1:27017/airdesafio_ci_test
-        run: npm test

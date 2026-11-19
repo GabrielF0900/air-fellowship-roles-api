@@ -1,3 +1,4 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { MongoClient, type Db } from "mongodb";
@@ -11,10 +12,36 @@ import {
 } from "../../src/shared/errors/AppError.js";
 import type { WeatherForecast } from "../../src/modules/weather/domain/Weather.js";
 
-const TEST_MONGODB_URI =
-  process.env["MONGODB_URI"] ||
-  "mongodb://gabrielf0900:10668889730@localhost:27017/airdesafio_integration_test?authSource=admin";
+// -----------------------------------------------------------------------------
+// Configuração exclusiva e isolada de testes
+// ATENÇÃO: NUNCA utilizar MONGODB_URI (aplicação) ou credenciais embutidas no código.
+// -----------------------------------------------------------------------------
+const TEST_MONGODB_URI = process.env["TEST_MONGODB_URI"];
 const TEST_DB_NAME = "airdesafio_integration_test";
+
+const isCI =
+  process.env["CI"] === "true" || process.env["GITHUB_ACTIONS"] === "true";
+
+/**
+ * Validação rigorosa de isolamento do banco de dados antes de qualquer operação destrutiva.
+ * Garante que a suíte JAMAIS apague dados do banco principal da aplicação ou de bancos sem identificador de teste.
+ */
+function validateTestDatabase(database: Db): void {
+  const dbName = database.databaseName;
+  const appDbName = process.env["MONGODB_DB"] || "airdesafio";
+
+  if (dbName === appDbName) {
+    throw new Error(
+      `[SECURITY ALERT] O banco de dados para testes de integração ("${dbName}") não pode ser igual ao banco da aplicação ("${appDbName}"). Operação abortada imediatamente para evitar perda de dados.`,
+    );
+  }
+
+  if (!dbName.endsWith("_test") && !dbName.includes("test")) {
+    throw new Error(
+      `[SECURITY ALERT] O banco de dados "${dbName}" não possui sufixo/identificador de teste. Os testes de integração só podem operar em bancos claramente isolados para teste (*_test).`,
+    );
+  }
+}
 
 describe("MongoDB Real Integration Tests", () => {
   let client: MongoClient;
@@ -24,22 +51,45 @@ describe("MongoDB Real Integration Tests", () => {
   let isMongoAvailable = false;
 
   before(async () => {
+    if (!TEST_MONGODB_URI) {
+      if (isCI) {
+        throw new Error(
+          "❌ [CI ERROR] A variável de ambiente TEST_MONGODB_URI é obrigatória no ambiente de CI para os testes de integração do MongoDB. Falhando a execução para evitar aprovação silenciosa.",
+        );
+      }
+      console.warn(
+        "⚠️ [INFO] TEST_MONGODB_URI não configurada no ambiente local. Os testes de integração com MongoDB real serão ignorados (skip).",
+      );
+      isMongoAvailable = false;
+      return;
+    }
+
     try {
       client = new MongoClient(TEST_MONGODB_URI, {
         serverSelectionTimeoutMS: 3000,
       });
       await client.connect();
       db = client.db(TEST_DB_NAME);
+
+      // Validações estritas de segurança antes de qualquer limpeza
+      validateTestDatabase(db);
+
       placesRepo = new MongoPlaceRepository(db);
       weatherCacheRepo = new MongoWeatherCacheRepository(db);
       isMongoAvailable = true;
 
-      // Clean test database before running
+      // Limpeza segura restrita ao banco exclusivo e validado de testes
       await db.collection("places").deleteMany({});
       await db.collection("weather_cache").deleteMany({});
     } catch (err) {
+      if (isCI) {
+        throw new Error(
+          `❌ [CI ERROR] Falha ao conectar ou inicializar os testes de integração com MongoDB no CI usando TEST_MONGODB_URI: ${(err as Error).message}`,
+          { cause: err },
+        );
+      }
       console.warn(
-        "⚠️ MongoDB real não disponível para testes de integração. Pulando suíte:",
+        "⚠️ [INFO] MongoDB real não disponível em TEST_MONGODB_URI para testes de integração local. Pulando suíte:",
         (err as Error).message,
       );
       isMongoAvailable = false;
@@ -47,9 +97,10 @@ describe("MongoDB Real Integration Tests", () => {
   });
 
   after(async () => {
-    if (isMongoAvailable && client) {
-      // Clean up test data and close connection
+    if (isMongoAvailable && client && db) {
       try {
+        // Valida novamente a segurança do banco antes da limpeza final
+        validateTestDatabase(db);
         await db.collection("places").deleteMany({});
         await db.collection("weather_cache").deleteMany({});
         await client.close();
@@ -64,7 +115,11 @@ describe("MongoDB Real Integration Tests", () => {
   // ---------------------------------------------------------------------------
   describe("A. Persistência de locais (CRUD no MongoDB real)", () => {
     it("insere, busca por ID, lista, atualiza e remove um local no banco real", async (t) => {
-      if (!isMongoAvailable) return t.skip("MongoDB indisponível");
+      if (!isMongoAvailable) {
+        return t.skip(
+          "TEST_MONGODB_URI não configurada ou MongoDB indisponível",
+        );
+      }
 
       // 1. Inserção
       const created = await placesRepo.create({
@@ -115,7 +170,11 @@ describe("MongoDB Real Integration Tests", () => {
   // ---------------------------------------------------------------------------
   describe("B. Geolocalização e índice 2dsphere", () => {
     it("garante a criação e presença do índice 2dsphere na coleção places", async (t) => {
-      if (!isMongoAvailable) return t.skip("MongoDB indisponível");
+      if (!isMongoAvailable) {
+        return t.skip(
+          "TEST_MONGODB_URI não configurada ou MongoDB indisponível",
+        );
+      }
 
       await placesRepo.ensureIndexes();
       const indexes = await db.collection("places").indexes();
@@ -131,7 +190,11 @@ describe("MongoDB Real Integration Tests", () => {
     });
 
     it("armazena GeoJSON Point na ordem [lon, lat] e executa busca por proximidade ($geoWithin / $centerSphere)", async (t) => {
-      if (!isMongoAvailable) return t.skip("MongoDB indisponível");
+      if (!isMongoAvailable) {
+        return t.skip(
+          "TEST_MONGODB_URI não configurada ou MongoDB indisponível",
+        );
+      }
 
       // Cria local base em São Paulo: lon -46.6576, lat -23.5874
       const p1 = await placesRepo.create({
@@ -174,7 +237,11 @@ describe("MongoDB Real Integration Tests", () => {
     });
 
     it("RN-03: Rejeita duplicata próxima (raio <= 100m) no MongoDB real", async (t) => {
-      if (!isMongoAvailable) return t.skip("MongoDB indisponível");
+      if (!isMongoAvailable) {
+        return t.skip(
+          "TEST_MONGODB_URI não configurada ou MongoDB indisponível",
+        );
+      }
 
       const createUseCase = new CreatePlaceUseCase(placesRepo);
 
@@ -218,7 +285,11 @@ describe("MongoDB Real Integration Tests", () => {
   // ---------------------------------------------------------------------------
   describe("C. RN-05 — Limite diário de edição atômico sob concorrência real", () => {
     it("comprova que requisições concorrentes no MongoDB real respeitam o limite de 1 edição por dia", async (t) => {
-      if (!isMongoAvailable) return t.skip("MongoDB indisponível");
+      if (!isMongoAvailable) {
+        return t.skip(
+          "TEST_MONGODB_URI não configurada ou MongoDB indisponível",
+        );
+      }
 
       const updateUseCase = new UpdatePlaceUseCase(placesRepo);
 
@@ -268,7 +339,11 @@ describe("MongoDB Real Integration Tests", () => {
   // ---------------------------------------------------------------------------
   describe("D. Cache meteorológico e índice TTL no MongoDB real", () => {
     it("persiste previsão, consulta por chave e valida a configuração do índice TTL", async (t) => {
-      if (!isMongoAvailable) return t.skip("MongoDB indisponível");
+      if (!isMongoAvailable) {
+        return t.skip(
+          "TEST_MONGODB_URI não configurada ou MongoDB indisponível",
+        );
+      }
 
       const mockForecast: WeatherForecast = {
         date: "2026-11-19",

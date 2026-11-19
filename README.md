@@ -268,6 +268,14 @@ npm run test:integration
    - **C. Concorrência Atômica RN-05:** Disparo de requisições simultâneas reais contra o MongoDB comprovando que apenas 1 atualização é aceita no mesmo dia UTC;
    - **D. Cache e Índice TTL:** Persistência de previsões e validação do índice TTL com expiração automática de 3600 segundos.
 
+#### Segurança e Isolamento dos Testes de Integração
+
+- **Variável Exclusiva (`TEST_MONGODB_URI`):** Os testes de integração **nunca** utilizam a variável `MONGODB_URI` da aplicação, eliminando qualquer risco de apontamento acidental para a base operacional.
+- **Banco de Dados Exclusivo (`airdesafio_integration_test`):** Todas as operações são executadas em banco isolado.
+- **Trava de Segurança Anti-Destruição:** A suíte valida programmaticamente o nome do banco antes de qualquer operação destrutiva (`deleteMany`); caso o nome seja idêntico ao banco da aplicação (`MONGODB_DB`) ou não contenha identificador de teste (`*_test`), a execução é abortada imediatamente com erro fatal.
+- **Sem Credenciais Hardcoded:** Nenhuma URI de conexão ou credencial de banco é escrita no código-fonte.
+- **Comportamento em CI vs. Local:** No ambiente local, se `TEST_MONGODB_URI` não estiver configurada, a suíte é ignorada com aviso claro (`skip`). No GitHub Actions (`CI=true`), a ausência de conexão ou da variável provoca falha imediata da pipeline, impedindo aprovações falsas.
+
 ### Resultados da Execução dos Testes:
 
 ```text
@@ -381,6 +389,7 @@ Caso já possua o MongoDB instalado localmente ou utilize uma instância na nuve
    PORT=3000
    MONGODB_URI=mongodb://localhost:27017/airdesafio
    MONGODB_DB=airdesafio
+   TEST_MONGODB_URI=mongodb://localhost:27017/airdesafio_integration_test
    OPEN_METEO_BASE_URL=https://api.open-meteo.com/v1
    WEATHER_CACHE_TTL_SECONDS=3600
    DUPLICATE_RADIUS_METERS=100
