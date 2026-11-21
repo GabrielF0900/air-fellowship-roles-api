@@ -17,24 +17,24 @@ export class UpdatePlaceUseCase {
       throw new NotFoundError(`Place with id "${id}" not found`);
     }
 
-    // RN-05: Calculate start of current UTC day (00:00:00.000Z)
+    // RN-05: Início do dia corrente no fuso UTC (00:00:00.000Z)
     const now = new Date();
     const startOfTodayUtc = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
 
-    // Fast-path: if already edited today in UTC, fail immediately
+    // Validação rápida: se já foi editado hoje em UTC, rejeita imediatamente
     if (existing.lastEditedAt && existing.lastEditedAt >= startOfTodayUtc) {
       throw new BadRequestError(
         "This place has already been edited today. Please try again tomorrow.",
       );
     }
 
-    // Determine the effective category and environment after the update
+    // Determina a categoria e o ambiente efetivos após a edição
     const effectiveCategory = input.category ?? existing.category;
     const effectiveEnvironment = input.environment ?? existing.environment;
 
-    // Validate category/environment compatibility
+    // RN-01 / RN-04: Valida compatibilidade da combinação categoria ↔ ambiente
     const allowedEnvironments = categoryEnvironmentMap[effectiveCategory];
     if (!allowedEnvironments.includes(effectiveEnvironment)) {
       throw new ValidationError(
@@ -48,13 +48,13 @@ export class UpdatePlaceUseCase {
       lastEditedAt: now,
     };
 
-    // RN-05: Atomic conditional update protecting against concurrent requests
+    // RN-05: Atualização atômica condicional no MongoDB contra requisições concorrentes
     const updated = await this.placeRepository.update(id, updatedInput, {
       notEditedSince: startOfTodayUtc,
     });
 
     if (!updated) {
-      // Check if place was deleted concurrently or if concurrent request won the race
+      // Verifica se o local foi excluído simultaneamente ou se outra requisição concorrente venceu a corrida
       const current = await this.placeRepository.findById(id);
       if (!current) {
         throw new NotFoundError(`Place with id "${id}" not found`);

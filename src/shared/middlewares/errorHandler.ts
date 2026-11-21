@@ -3,10 +3,7 @@ import { ZodError } from "zod";
 import { AppError } from "../errors/AppError.js";
 
 /**
- * Global Express error-handling middleware.
- *
- * Must be registered as the **last** middleware in the application so that
- * errors forwarded via `next(err)` from any route or middleware reach it.
+ * Middleware global de tratamento e formatação de erros do Express.
  */
 export function errorHandler(
   error: unknown,
@@ -16,10 +13,9 @@ export function errorHandler(
 ): void {
   void req;
   void next;
-  // Log every error for observability
   console.error("[errorHandler]", error);
 
-  // Known domain / application errors
+  // Erros operacionais tipados da aplicação (domínio e regras de negócio)
   if (error instanceof AppError) {
     res.status(error.statusCode).json({
       error: {
@@ -30,7 +26,7 @@ export function errorHandler(
     return;
   }
 
-  // Zod validation errors (from schema.parse() inside controllers)
+  // Erros de validação do Zod (schemas de entrada nos controladores)
   if (error instanceof ZodError) {
     res.status(422).json({
       error: {
@@ -42,7 +38,7 @@ export function errorHandler(
     return;
   }
 
-  // Unknown errors — never leak internals in production
+  // Erros imprevistos de infraestrutura ou runtime
   const message =
     process.env["NODE_ENV"] !== "production" && error instanceof Error
       ? error.message

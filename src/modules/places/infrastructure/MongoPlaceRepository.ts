@@ -33,8 +33,7 @@ export class MongoPlaceRepository implements PlaceRepository {
   }
 
   /**
-   * Ensures the mandatory 2dsphere index on `location` is created.
-   * Throws if index creation fails, ensuring the infrastructure is verified.
+   * Garante a criação do índice geoespacial 2dsphere obrigatório sobre `location`.
    */
   async ensureIndexes(): Promise<void> {
     if (this.indexEnsured) return;
@@ -44,10 +43,6 @@ export class MongoPlaceRepository implements PlaceRepository {
     );
     this.indexEnsured = true;
   }
-
-  // ---------------------------------------------------------------------------
-  // create
-  // ---------------------------------------------------------------------------
 
   async create(input: CreatePlaceInput): Promise<PlaceDocument> {
     await this.ensureIndexes();
@@ -67,20 +62,12 @@ export class MongoPlaceRepository implements PlaceRepository {
     return { _id: result.insertedId, ...doc } as PlaceDocument;
   }
 
-  // ---------------------------------------------------------------------------
-  // findById
-  // ---------------------------------------------------------------------------
-
   async findById(id: string): Promise<PlaceDocument | null> {
     if (!ObjectId.isValid(id)) return null;
 
     const doc = await this.collection.findOne({ _id: new ObjectId(id) });
     return doc ?? null;
   }
-
-  // ---------------------------------------------------------------------------
-  // findAll
-  // ---------------------------------------------------------------------------
 
   async findAll(
     filters?: PlaceFilters,
@@ -101,10 +88,6 @@ export class MongoPlaceRepository implements PlaceRepository {
     return { data, total };
   }
 
-  // ---------------------------------------------------------------------------
-  // findNearby — geospatial query using $nearSphere
-  // ---------------------------------------------------------------------------
-
   async findNearby(
     lat: number,
     lon: number,
@@ -112,7 +95,7 @@ export class MongoPlaceRepository implements PlaceRepository {
     category: PlaceCategory,
   ): Promise<PlaceDocument[]> {
     await this.ensureIndexes();
-    const radiusRadians = radiusMeters / 6_378_137; // Earth radius in metres
+    const radiusRadians = radiusMeters / 6_378_137;
 
     const docs = await this.collection
       .find({
@@ -127,10 +110,6 @@ export class MongoPlaceRepository implements PlaceRepository {
 
     return docs;
   }
-
-  // ---------------------------------------------------------------------------
-  // update
-  // ---------------------------------------------------------------------------
 
   async update(
     id: string,
@@ -171,10 +150,6 @@ export class MongoPlaceRepository implements PlaceRepository {
 
     return result ?? null;
   }
-
-  // ---------------------------------------------------------------------------
-  // delete
-  // ---------------------------------------------------------------------------
 
   async delete(id: string): Promise<boolean> {
     if (!ObjectId.isValid(id)) return false;

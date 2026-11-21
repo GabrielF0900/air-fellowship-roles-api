@@ -4,10 +4,6 @@ import { env } from "../../../config/env.js";
 import type { WeatherForecast } from "../domain/Weather.js";
 import type { WeatherService } from "../application/ports/WeatherPorts.js";
 
-// ---------------------------------------------------------------------------
-// Open-Meteo API validation schema (strict, no artificial fallbacks)
-// ---------------------------------------------------------------------------
-
 export const OpenMeteoDailyResponseSchema = z.object({
   daily: z.object({
     time: z
@@ -74,16 +70,10 @@ export type OpenMeteoDailyResponse = z.infer<
 const ATTRIBUTION =
   "Weather data from Open-Meteo (CC BY 4.0) — https://open-meteo.com/";
 
-// ---------------------------------------------------------------------------
-// Service
-// ---------------------------------------------------------------------------
-
 export class OpenMeteoService implements WeatherService {
   /**
-   * Fetches a one-day weather forecast for the given coordinates using
-   * the daily aggregated metrics from Open-Meteo.
-   * Throws ExternalServiceError on rate-limiting (429), server errors (5xx),
-   * or when the upstream response fails validation (incomplete or missing fields).
+   * Obtém a previsão meteorológica de 1 dia para as coordenadas com validação estrita via Zod.
+   * Lança ExternalServiceError em caso de rate limit (429), erro de servidor (5xx) ou dados ausentes.
    */
   async getForecast(lat: number, lon: number): Promise<WeatherForecast> {
     const url = new URL(`${env.OPEN_METEO_BASE_URL}/forecast`);

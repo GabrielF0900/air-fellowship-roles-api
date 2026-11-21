@@ -43,10 +43,6 @@ export class PlaceController {
     private readonly deleteUseCase: DeletePlaceUseCase,
   ) {}
 
-  // ---------------------------------------------------------------------------
-  // POST /places
-  // ---------------------------------------------------------------------------
-
   create = async (
     req: Request,
     res: Response,
@@ -73,10 +69,6 @@ export class PlaceController {
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // GET /places
-  // ---------------------------------------------------------------------------
-
   list = async (
     req: Request,
     res: Response,
@@ -101,10 +93,6 @@ export class PlaceController {
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // GET /places/:id
-  // ---------------------------------------------------------------------------
-
   getById = async (
     req: Request,
     res: Response,
@@ -119,10 +107,6 @@ export class PlaceController {
     }
   };
 
-  // ---------------------------------------------------------------------------
-  // PATCH /places/:id
-  // ---------------------------------------------------------------------------
-
   update = async (
     req: Request,
     res: Response,
@@ -135,8 +119,10 @@ export class PlaceController {
       const input: UpdatePlaceInput = {
         name: parsed.name,
         description: parsed.shortDescription ?? parsed.description,
-        category: parsed.category,
-        environment: parsed.environment,
+        ...(parsed.category !== undefined ? { category: parsed.category } : {}),
+        ...(parsed.environment !== undefined
+          ? { environment: parsed.environment }
+          : {}),
         ...(parsed.lat !== undefined && parsed.lon !== undefined
           ? {
               location: {
@@ -153,10 +139,6 @@ export class PlaceController {
       next(error);
     }
   };
-
-  // ---------------------------------------------------------------------------
-  // DELETE /places/:id
-  // ---------------------------------------------------------------------------
 
   delete = async (
     req: Request,

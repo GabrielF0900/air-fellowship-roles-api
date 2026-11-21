@@ -16,22 +16,19 @@ export class GetWeatherForecastUseCase {
   ) {}
 
   /**
-   * Returns a weather forecast for the given coordinates.
+   * RN-07: Obtém a previsão meteorológica para as coordenadas fornecidas.
    *
-   * Strategy:
-   * 1. Check the cache (key is coordinates rounded to 2 decimal places).
-   *    Cache read errors are swallowed so they never block fetching fresh data.
-   * 2. If a cached entry exists, return it immediately.
-   * 3. Otherwise, fetch from Open-Meteo, persist in cache (best effort), and return.
-   *
-   * Throws ExternalServiceError when the upstream call fails.
+   * Estratégia de resiliência:
+   * 1. Consulta o cache com coordenadas arredondadas a 2 casas decimais.
+   * 2. Se houver registro válido no cache, retorna imediatamente.
+   * 3. Caso contrário, consulta o Open-Meteo, grava no cache (best-effort) e retorna.
    */
   async execute(lat: number, lon: number): Promise<WeatherForecast> {
     let cached: WeatherForecast | null = null;
     try {
       cached = await this.cacheRepository.get(lat, lon);
     } catch {
-      // Best-effort cache lookup: if reading from cache fails, continue to upstream provider
+      // Falhas na leitura do cache não bloqueiam a consulta ao provedor externo
     }
 
     if (cached !== null) {
@@ -52,9 +49,9 @@ export class GetWeatherForecastUseCase {
       );
     }
 
-    // Best-effort cache write — do not block or fail on cache errors
+    // Gravação no cache de forma assíncrona tolerante a falhas
     await this.cacheRepository.set(lat, lon, forecast).catch(() => {
-      /* intentionally swallowed */
+      /* falha silenciosa para não quebrar a resposta */
     });
 
     return forecast;

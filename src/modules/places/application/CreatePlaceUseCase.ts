@@ -11,7 +11,7 @@ export class CreatePlaceUseCase {
   constructor(private readonly placeRepository: PlaceRepository) {}
 
   async execute(input: CreatePlaceInput): Promise<PlaceDocument> {
-    // Validate category/environment compatibility
+    // RN-01: Valida compatibilidade entre categoria e ambiente
     const allowedEnvironments = categoryEnvironmentMap[input.category];
     if (!allowedEnvironments.includes(input.environment)) {
       throw new ValidationError(
@@ -20,7 +20,7 @@ export class CreatePlaceUseCase {
       );
     }
 
-    // RN-03: Check for nearby duplicates
+    // RN-03: Verifica duplicidade por proximidade (<= 100m) e similaridade de nome
     const [lon, lat] = input.location.coordinates;
     const nearby = await this.placeRepository.findNearby(
       lat,
@@ -41,26 +41,23 @@ export class CreatePlaceUseCase {
   }
 
   /**
-   * Normalises a name: lowercase, strip accents, strip punctuation.
+   * Normaliza o nome para comparação: minúsculas, sem acentos e sem pontuação.
    */
   private normalizeName(name: string): string {
     return name
       .toLowerCase()
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "") // remove diacritics
-      .replace(/[^\w\s]/g, "") // strip punctuation
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\w\s]/g, "")
       .replace(/\s+/g, " ")
       .trim();
   }
 
   /**
-   * Returns true when the two names are considered "similar" (RN-03):
-   * 1. Direct equality or substring containment.
-   * 2. Levenshtein edit distance <= 35 % of the maximum length.
-   * 3. Word token overlap:
-   *    - stopwords (de, da, do, das, dos, e, em, etc.) filtered out;
-   *    - one significant word set is a subset of the other (>= 2 words);
-   *    - or Jaccard similarity index of words >= 0.5.
+   * RN-03: Avalia similaridade de nomes de forma determinística:
+   * 1. Igualdade direta ou contenção de substring.
+   * 2. Distância de edição Levenshtein (tolerância de até 35%).
+   * 3. Sobreposição de tokens sem stopwords ou índice de Jaccard >= 0.5.
    */
   private isSimilarName(a: string, b: string): boolean {
     const na = this.normalizeName(a);
@@ -69,12 +66,12 @@ export class CreatePlaceUseCase {
     if (na === nb) return true;
     if (na.includes(nb) || nb.includes(na)) return true;
 
-    // Levenshtein distance check (allowing up to 35% typo/edit tolerance)
+    // Distância de Levenshtein (permite até 35% de variação de digitação)
     const maxLen = Math.max(na.length, nb.length);
     const dist = this.levenshtein(na, nb);
     if (dist <= Math.ceil(maxLen * 0.35)) return true;
 
-    // Word token overlap check
+    // Análise de tokens de palavras significativas (sem stopwords em português)
     const stopWords = new Set([
       "de",
       "da",
@@ -107,7 +104,7 @@ export class CreatePlaceUseCase {
         }
       }
 
-      // Check if one set of tokens is a subset of the other (>= 2 significant words)
+      // Verifica se as palavras de um nome são subconjunto do outro (>= 2 palavras)
       if (
         (intersectionCount === tokensA.size && tokensA.size >= 2) ||
         (intersectionCount === tokensB.size && tokensB.size >= 2)
@@ -115,7 +112,7 @@ export class CreatePlaceUseCase {
         return true;
       }
 
-      // Jaccard similarity coefficient
+      // Coeficiente de similaridade de Jaccard
       const unionCount = tokensA.size + tokensB.size - intersectionCount;
       if (unionCount > 0 && intersectionCount / unionCount >= 0.5) {
         return true;
@@ -126,13 +123,12 @@ export class CreatePlaceUseCase {
   }
 
   /**
-   * Classic iterative Levenshtein distance.
+   * Cálculo clássico iterativo da distância de Levenshtein.
    */
   private levenshtein(s: string, t: string): number {
     const m = s.length;
     const n = t.length;
 
-    // Use a single-row DP array
     let prev = Array.from({ length: n + 1 }, (_, i) => i);
     let curr = new Array<number>(n + 1);
 
@@ -140,11 +136,7 @@ export class CreatePlaceUseCase {
       curr[0] = i;
       for (let j = 1; j <= n; j++) {
         const cost = s[i - 1] === t[j - 1] ? 0 : 1;
-        curr[j] = Math.min(
-          prev[j] + 1, // deletion
-          curr[j - 1] + 1, // insertion
-          prev[j - 1] + cost, // substitution
-        );
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
       }
       [prev, curr] = [curr, prev];
     }
