@@ -26,6 +26,7 @@ O projeto conta com persistência geoespacial no MongoDB (índice `2dsphere`), a
   - [Dicionário de Variáveis, Entidades e Campos](#dicionário-de-variáveis-entidades-e-campos)
   - [Dicionário de Categorias e Ambientes (RN-01)](#dicionário-de-categorias-e-ambientes-rn-01)
 - [Coleção de Testes no Postman](#coleção-de-testes-no-postman)
+- [Evidências Visuais dos Testes no Insomnia](#evidências-visuais-dos-testes-no-insomnia)
 - [Interface Visual do Banco (Mongo Express)](#interface-visual-do-banco-mongo-express)
 - [Suíte de Testes Automatizados (38/38 Passando)](#suíte-de-testes-automatizados-3838-passando)
 - [Como Executar o Projeto](#como-executar-o-projeto)
@@ -431,14 +432,99 @@ Para facilitar a validação imediata de todo o ciclo de vida da API, uma coleç
 >   - A requisição **2** valida a **RN-03** e **deve** retornar `409 Conflict` (comprovando a prevenção de duplicidade).
 >   - A requisição **6** valida a **RN-05** e **deve** retornar `400 Bad Request` (comprovando o bloqueio de mais de 1 edição no mesmo dia UTC).
 
-> [!TIP]
-> **Fluxo automatizado e variáveis na coleção:**
->
-> - Ao executar a requisição **1. Cadastrar Local**, o script de teste do Postman captura o `id` retornado e atualiza automaticamente a variável de coleção `{{placeId}}`.
-> - As requisições seguintes (4 a 8) consomem `{{placeId}}` de forma encadeada. Caso queira testar com outro local, a requisição **3. Listar Locais** também sincroniza `{{placeId}}` com o primeiro local retornado.
-> - **Respostas esperadas do fluxo:**
->   - A requisição **2** valida a **RN-03** e **deve** retornar `409 Conflict` (comprovando a prevenção de duplicidade).
->   - A requisição **6** valida a **RN-05** e **deve** retornar `400 Bad Request` (comprovando o bloqueio de mais de 1 edição no mesmo dia UTC).
+---
+
+## Evidências Visuais dos Testes no Insomnia
+
+Abaixo estão registradas as evidências reais de execução no **Insomnia**, comprovando o ciclo de vida completo da API e a validação funcional de todas as regras de negócio do edital (**RN-01 a RN-07**):
+
+|   #   | Regra / Operação                     | Método & Rota             |    Status HTTP    | Resumo da Validação                                                             |
+| :---: | :----------------------------------- | :------------------------ | :---------------: | :------------------------------------------------------------------------------ |
+| **0** | **Health Check**                     | `GET /health`             |     `200 OK`      | Verificação de integridade do serviço HTTP sem dependências bloqueantes.        |
+| **1** | **RN-01: Cadastro de Local**         | `POST /places`            |   `201 Created`   | Criação com persistência geoespacial GeoJSON `Point` e índice `2dsphere`.       |
+| **2** | **RN-03: Prevenção de Duplicidade**  | `POST /places`            |  `409 Conflict`   | Bloqueio determinístico por proximidade (≤ 100m) e similaridade de nome.        |
+| **3** | **RN-02: Listagem Pública**          | `GET /places`             |     `200 OK`      | Consulta paginada (`page`, `limit`) com filtros por categoria e ambiente.       |
+| **4** | **RN-02: Consulta por ID**           | `GET /places/:id`         |     `200 OK`      | Retorno da ficha completa do local recém-cadastrado via identificador único.    |
+| **5** | **RN-04: Edição de Local (1ª vez)**  | `PATCH /places/:id`       |     `200 OK`      | Atualização atômica de campos permitidos mantendo o identificador imutável.     |
+| **6** | **RN-05: Limite Diário (2ª Edição)** | `PATCH /places/:id`       | `400 Bad Request` | Bloqueio por limite temporal: no máximo 1 edição por dia no fuso universal UTC. |
+| **7** | **RN-07: Previsão do Tempo**         | `GET /places/:id/weather` |     `200 OK`      | Integração em tempo real com Open-Meteo, cache TTL e atribuição CC BY 4.0.      |
+| **8** | **RN-06: Exclusão Definitiva**       | `DELETE /places/:id`      | `204 No Content`  | Remoção física definitiva (_hard delete_) do documento no MongoDB.              |
+
+---
+
+### Galeria Detalhada das Capturas
+
+<details>
+<summary><b>0. Health Check — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Validação de disponibilidade do serviço HTTP.
+
+![00. Health Check](docs/insomnia/00-health-check.jpeg)
+</details>
+
+<details>
+<summary><b>1. Cadastrar Local (RN-01) — <code>201 Created</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Criação do local com persistência no MongoDB, coordenadas GeoJSON e índice geoespacial.
+
+![01. Cadastrar Local](docs/insomnia/01-cadastrar-local-rn01.jpeg)
+</details>
+
+<details>
+<summary><b>2. Tentar Cadastrar Duplicata Próxima (RN-03) — <code>409 Conflict</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Bloqueio determinístico de duplicata a menos de 100 metros com nome similar na mesma categoria.
+
+![02. Tentar Cadastrar Duplicata Próxima](docs/insomnia/02-tentar-duplicata-rn03.jpeg)
+</details>
+
+<details>
+<summary><b>3. Listar Locais com Paginação e Filtros (RN-02) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Listagem pública com suporte a filtros de categoria, ambiente e paginação.
+
+![03. Listar Locais com Paginação e Filtros](docs/insomnia/03-listar-locais-rn02.jpeg)
+</details>
+
+<details>
+<summary><b>4. Consultar Ficha do Local por ID (RN-02) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Consulta completa do local utilizando o ID gerado pelo MongoDB.
+
+![04. Consultar Ficha do Local por ID](docs/insomnia/04-consultar-por-id-rn02.jpeg)
+</details>
+
+<details>
+<summary><b>5. Editar Local - 1ª vez no dia (RN-04) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Edição bem-sucedida respeitando as validações da RN-01 e atualizando o carimbo `lastEditedAt`.
+
+![05. Editar Local](docs/insomnia/05-editar-local-rn04.jpeg)
+</details>
+
+<details>
+<summary><b>6. Tentar Segunda Edição no Mesmo Dia (RN-05) — <code>400 Bad Request</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Bloqueio automático de segunda edição no mesmo dia UTC com mensagem amigável em português.
+
+![06. Tentar Segunda Edição no Mesmo Dia](docs/insomnia/06-segunda-edicao-bloqueada-rn05.jpeg)
+</details>
+
+<details>
+<summary><b>7. Consultar Previsão do Tempo (RN-07) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Previsão meteorológica obtida sob demanda via Open-Meteo Forecast, com temperaturas, precipitação, sol e atribuição CC BY 4.0.
+
+![07. Consultar Previsão do Tempo](docs/insomnia/07-consultar-previsao-tempo-rn07.jpeg)
+</details>
+
+<details>
+<summary><b>8. Excluir Local Definitivamente (RN-06) — <code>204 No Content</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Exclusão física definitiva (*hard delete*), liberando o recurso no banco de dados.
+
+![08. Excluir Local](docs/insomnia/08-excluir-local-rn06.jpeg)
+</details>
 
 ---
 
