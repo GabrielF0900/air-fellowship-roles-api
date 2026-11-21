@@ -8,6 +8,7 @@
     "test:unit": "tsx --test tests/health.test.ts tests/open-meteo.service.test.ts tests/places.use-cases.test.ts tests/weather.use-cases.test.ts tests/places.api.test.ts",
     "test:integration": "tsx --test tests/integration/mongo.integration.test.ts",
     "seed": "tsx src/shared/database/seed.ts",
+    "db:reset": "tsx src/shared/database/reset.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",

@@ -1,9 +1,5 @@
 import { type ObjectId } from "mongodb";
 
-// ---------------------------------------------------------------------------
-// Enums & literals
-// ---------------------------------------------------------------------------
-
 export const PLACE_CATEGORIES = [
   "trail",
   "waterfall",
@@ -23,10 +19,6 @@ export const PLACE_ENVIRONMENTS = ["nature", "urban"] as const;
 
 export type PlaceEnvironment = (typeof PLACE_ENVIRONMENTS)[number];
 
-// ---------------------------------------------------------------------------
-// Category ↔ environment compatibility map
-// ---------------------------------------------------------------------------
-
 export const CATEGORY_ENVIRONMENT_MAP: Record<
   PlaceCategory,
   readonly PlaceEnvironment[]
@@ -43,9 +35,6 @@ export const CATEGORY_ENVIRONMENT_MAP: Record<
   botanical_garden: ["urban"],
 };
 
-/**
- * Returns true when the given environment is compatible with the category.
- */
 export function isCategoryEnvironmentCompatible(
   category: PlaceCategory,
   environment: PlaceEnvironment,
@@ -55,18 +44,10 @@ export function isCategoryEnvironmentCompatible(
   );
 }
 
-// ---------------------------------------------------------------------------
-// GeoJSON helpers
-// ---------------------------------------------------------------------------
-
 export interface GeoJsonPoint {
   type: "Point";
   coordinates: [longitude: number, latitude: number];
 }
-
-// ---------------------------------------------------------------------------
-// MongoDB document
-// ---------------------------------------------------------------------------
 
 export interface PlaceDocument {
   _id: ObjectId;
@@ -75,16 +56,11 @@ export interface PlaceDocument {
   category: PlaceCategory;
   environment: PlaceEnvironment;
   location: GeoJsonPoint;
-  /** Tags for free-text search and filtering */
   tags?: string[];
   lastEditedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
-
-// ---------------------------------------------------------------------------
-// Application-layer inputs
-// ---------------------------------------------------------------------------
 
 export interface CreatePlaceInput {
   name: string;
@@ -105,16 +81,7 @@ export interface UpdatePlaceInput {
   lastEditedAt?: Date;
 }
 
-// ---------------------------------------------------------------------------
-// Lowercase alias for ergonomic usage
-// ---------------------------------------------------------------------------
-
-/** Alias of {@link CATEGORY_ENVIRONMENT_MAP} */
 export const categoryEnvironmentMap = CATEGORY_ENVIRONMENT_MAP;
-
-// ---------------------------------------------------------------------------
-// Query filters
-// ---------------------------------------------------------------------------
 
 export interface PlaceFilters {
   category?: PlaceCategory;

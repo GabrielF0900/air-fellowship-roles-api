@@ -9,7 +9,9 @@ export class GetPlaceByIdUseCase {
     const place = await this.placeRepository.findById(id);
 
     if (!place) {
-      throw new NotFoundError(`Place with id "${id}" not found`);
+      throw new NotFoundError(
+        `Local com ID "${id}" não foi encontrado / Place with id "${id}" not found`,
+      );
     }
 
     return place;

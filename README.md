@@ -20,7 +20,13 @@ O projeto conta com persistência geoespacial no MongoDB (índice `2dsphere`), a
   - [RN-06 — Exclusão Física de Locais](#rn-06--exclusão-física-de-locais)
   - [RN-07 — Previsão Meteorológica e Cache](#rn-07--previsão-meteorológica-e-cache)
 - [Documentação OpenAPI 3.1 e Swagger UI](#documentação-openapi-31-e-swagger-ui)
+- [Mapeamento de Arquitetura e Dicionário de Termos do Backend](#mapeamento-de-arquitetura-e-dicionário-de-termos-do-backend)
+  - [Guia de Consulta da Documentação](#guia-de-consulta-da-documentação)
+  - [Mapeamento de Arquivos do Backend](#mapeamento-de-arquivos-do-backend)
+  - [Dicionário de Variáveis, Entidades e Campos](#dicionário-de-variáveis-entidades-e-campos)
+  - [Dicionário de Categorias e Ambientes (RN-01)](#dicionário-de-categorias-e-ambientes-rn-01)
 - [Coleção de Testes no Postman](#coleção-de-testes-no-postman)
+- [Evidências Visuais dos Testes no Insomnia](#evidências-visuais-dos-testes-no-insomnia)
 - [Interface Visual do Banco (Mongo Express)](#interface-visual-do-banco-mongo-express)
 - [Suíte de Testes Automatizados (38/38 Passando)](#suíte-de-testes-automatizados-3838-passando)
 - [Como Executar o Projeto](#como-executar-o-projeto)
@@ -199,6 +205,200 @@ A documentação interativa completa dos contratos REST está disponível localm
 
 ---
 
+## Mapeamento de Arquitetura e Dicionário de Termos do Backend
+
+### Guia de Consulta da Documentação
+
+Para navegar com clareza pelo projeto, utilize as fontes de informação conforme a sua necessidade:
+
+1. **Documentação Funcional da API (Swagger UI):** Acesse [http://localhost:3000/api/docs](http://localhost:3000/api/docs) para visualizar os contratos REST interativos, schemas OpenAPI 3.1, códigos de resposta HTTP (200, 201, 204, 400, 404, 409, 422, 502) e executar testes diretamente pelo navegador.
+2. **Mapeamento Técnico e Arquitetural (Tabelas abaixo):** Conforme a **Regra 5 do edital oficial** (_"Manter identificadores, caminhos, contratos, variáveis de ambiente, código e testes em inglês; documentação funcional pode ser em português"_), o código-fonte permanece em inglês, e as tabelas abaixo fornecem o **dicionário de tradução e responsabilidade de cada arquivo e variável em português autoexplicativo**.
+
+---
+
+### Mapeamento de Arquivos do Backend
+
+| Caminho do Arquivo                                                  | Componente / Papel                     | Responsabilidade em Português Autoexplicativo                                                                                                                                           |
+| :------------------------------------------------------------------ | :------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server.ts`                                                     | Servidor HTTP Principal                | Inicializa o servidor Express na porta configurada (`PORT`), escuta requisições e gerencia o desligamento gracioso (_graceful shutdown_) desconectando o banco com segurança.           |
+| `src/app.ts`                                                        | Configuração da Aplicação              | Registra middlewares globais (JSON body parser, Swagger UI), rotas da API e o middleware global de tratamento de exceções.                                                              |
+| `src/config/env.ts`                                                 | Validador de Variáveis de Ambiente     | Valida estritamente via Zod as variáveis do arquivo `.env` e exporta um objeto tipado com acesso sob demanda (_lazy proxy_).                                                            |
+| `src/shared/database/mongoClient.ts`                                | Conexão com o Banco de Dados           | Implementa padrão Singleton para o cliente oficial do MongoDB (`MongoClient`), gerenciando conexão e fechamento seguro da sessão.                                                       |
+| `src/shared/database/seed.ts`                                       | Carga Inicial de Demonstração          | Popula o banco com 10 locais de demonstração abrangendo todas as categorias de forma não-destrutiva (preserva dados existentes e suporta `--clean`).                                    |
+| `src/shared/errors/AppError.ts`                                     | Hierarquia Tipada de Erros             | Classes de erro da aplicação mapeadas para códigos HTTP: `BadRequestError` (400), `NotFoundError` (404), `ConflictError` (409), `ValidationError` (422) e `ExternalServiceError` (502). |
+| `src/shared/middlewares/errorHandler.ts`                            | Interceptador Global de Erros          | Middleware final do Express que captura qualquer falha, formata erros do Zod e erros de domínio, retornando respostas JSON limpas sem expor dados internos em produção.                 |
+| `src/modules/places/domain/Place.ts`                                | Entidades e Tipos de Domínio de Locais | Define as categorias permitidas, ambientes, GeoJSON `Point`, matriz de compatibilidade e o modelo do documento `PlaceDocument`.                                                         |
+| `src/modules/places/application/ports/PlaceRepository.ts`           | Contrato do Repositório (Porta DIP)    | Interface abstrata que define os métodos de acesso a dados (`create`, `findById`, `findAll`, `findNearby`, `update`, `delete`), isolando o domínio do banco.                            |
+| `src/modules/places/application/CreatePlaceUseCase.ts`              | Caso de Uso: Cadastrar Local           | Executa as regras **RN-01** (validação de compatibilidade categoria ↔ ambiente) e **RN-03** (bloqueio determinístico de duplicatas a até 100 metros).                                   |
+| `src/modules/places/application/GetPlaceByIdUseCase.ts`             | Caso de Uso: Consultar Local por ID    | Executa a regra **RN-02** para busca individual de um local, lançando `NotFoundError` caso o ID não exista no banco.                                                                    |
+| `src/modules/places/application/ListPlacesUseCase.ts`               | Caso de Uso: Listar Locais             | Executa a regra **RN-02** para listagem pública paginada com metadados (`page`, `limit`, `total`, `totalPages`) e filtros opcionais por categoria e ambiente.                           |
+| `src/modules/places/application/UpdatePlaceUseCase.ts`              | Caso de Uso: Editar Local              | Executa a **RN-04** (validação dos campos editados) e a **RN-05** (limite de 1 edição por dia em fuso UTC com garantia atômica sob concorrência).                                       |
+| `src/modules/places/application/DeletePlaceUseCase.ts`              | Caso de Uso: Excluir Local             | Executa a regra **RN-06** para remoção física definitiva (_hard delete_) do documento no MongoDB.                                                                                       |
+| `src/modules/places/infrastructure/MongoPlaceRepository.ts`         | Repositório MongoDB de Locais          | Implementa a interface do repositório utilizando o driver oficial do MongoDB, criando o índice geoespacial `2dsphere` e executando buscas com `$geoWithin` e `$centerSphere`.           |
+| `src/modules/places/presentation/PlaceController.ts`                | Controlador HTTP de Locais             | Camada de transporte Express: recebe requisições HTTP, valida payloads com Zod, aciona os Casos de Uso e retorna os códigos de status adequados (200, 201, 204).                        |
+| `src/modules/places/presentation/placesRouter.ts`                   | Roteador e Raiz de Composição          | Instancia e conecta todas as dependências do módulo de locais e clima (Injeção de Dependências) e associa as rotas aos métodos dos controladores.                                       |
+| `src/modules/places/presentation/schemas/PlaceSchemas.ts`           | Esquemas Zod de Validação de Entrada   | Schemas de validação em tempo de execução para cadastro (`POST`), edição (`PATCH`, exigindo `lat` e `lon` em conjunto) e listagem (`GET`).                                              |
+| `src/modules/weather/domain/Weather.ts`                             | Entidades e Tipos Meteorológicos       | Interfaces que representam os dados de previsão do tempo: `WeatherForecast`, `TemperatureInfo` e `PrecipitationInfo`.                                                                   |
+| `src/modules/weather/application/ports/WeatherPorts.ts`             | Contratos Meteorológicos (Portas DIP)  | Interfaces abstratas `WeatherService` (consulta ao provedor externo) e `WeatherCacheRepository` (persistência do cache).                                                                |
+| `src/modules/weather/application/GetWeatherForecastUseCase.ts`      | Caso de Uso: Previsão do Tempo         | Executa a regra **RN-07**: consulta em cache por coordenadas arredondadas a 2 casas, fallback para o provedor externo e tolerância a falhas.                                            |
+| `src/modules/weather/infrastructure/MongoWeatherCacheRepository.ts` | Repositório de Cache no MongoDB        | Implementa o cache na coleção `weather_cache` com índice de expiração automática TTL de 3600 segundos (1 hora).                                                                         |
+| `src/modules/weather/infrastructure/OpenMeteoService.ts`            | Cliente da API Open-Meteo              | Consulta a API pública do Open-Meteo Forecast com validação estrita via Zod (`OpenMeteoDailyResponseSchema`), sem fallbacks artificiais e com atribuição CC BY 4.0.                     |
+| `src/modules/weather/presentation/WeatherController.ts`             | Controlador HTTP de Previsão           | Trata a rota `GET /places/:id/weather`, obtendo as coordenadas do local e retornando a previsão agregada.                                                                               |
+| `src/docs/openapi.ts`                                               | Especificação OpenAPI 3.1              | Documento completo da especificação dos contratos REST disponibilizado no Swagger UI.                                                                                                   |
+
+---
+
+### Dicionário de Variáveis, Entidades e Campos
+
+| Termo em Inglês (Código)           | Tipo de Dado          | Tradução e Significado Autoexplicativo em Português                                                                               |
+| :--------------------------------- | :-------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `id` / `_id`                       | `ObjectId` / `string` | **Identificador Único:** Código identificador imutável gerado automaticamente pelo MongoDB para cada local cadastrado.            |
+| `name`                             | `string`              | **Nome do Local:** Nome oficial ou popular do local (mínimo 3, máximo 100 caracteres).                                            |
+| `shortDescription` / `description` | `string`              | **Descrição Curta:** Texto descritivo destacando os atrativos naturais ou urbanos (mínimo 10, máximo 500 caracteres).             |
+| `category`                         | `PlaceCategory`       | **Categoria do Local:** Tipo de ambiente/atividade (ex.: trilha, parque, mirante, cachoeira).                                     |
+| `environment`                      | `PlaceEnvironment`    | **Classificação Ambiental:** Classificação do local em `nature` (natureza) ou `urban` (urbano).                                   |
+| `lat`                              | `number`              | **Latitude Geográfica:** Coordenada angular de posição norte-sul (-90 a 90).                                                      |
+| `lon`                              | `number`              | **Longitude Geográfica:** Coordenada angular de posição leste-oeste (-180 a 180).                                                 |
+| `location`                         | `GeoJsonPoint`        | **Objeto Geoespacial:** Formato oficial GeoJSON `Point` com a ordem obrigatória `[longitude, latitude]`, indexado com `2dsphere`. |
+| `tags`                             | `string[]`            | **Etiquetas Temáticas:** Palavras-chave opcionais para categorização e busca rápida.                                              |
+| `lastEditedAt`                     | `Date`                | **Data da Última Edição:** Carimbo de data/hora em fuso **UTC** da edição mais recente (usado para garantir o limite da RN-05).   |
+| `createdAt`                        | `Date`                | **Data de Criação:** Carimbo de data/hora em que o local foi registrado originalmente.                                            |
+| `updatedAt`                        | `Date`                | **Data de Atualização:** Carimbo de data/hora da última alteração de qualquer campo do documento.                                 |
+| `page`                             | `number`              | **Número da Página:** Índice da página atual na paginação da listagem pública (padrão: 1).                                        |
+| `limit`                            | `number`              | **Limite por Página:** Quantidade máxima de registros retornados por página (padrão: 20, máximo: 100).                            |
+| `total`                            | `number`              | **Total de Registros:** Contagem total de locais existentes no banco de dados que atendem aos filtros aplicados.                  |
+| `totalPages`                       | `number`              | **Total de Páginas:** Quantidade total de páginas disponíveis calculada com base no total e no limite.                            |
+| `temperature.max`                  | `number`              | **Temperatura Máxima:** Pico de temperatura previsto para o dia em graus Celsius (°C).                                            |
+| `temperature.min`                  | `number`              | **Temperatura Mínima:** Menor temperatura prevista para o dia em graus Celsius (°C).                                              |
+| `precipitation.sum`                | `number`              | **Volume de Chuva:** Quantidade total de precipitação acumulada prevista para o dia em milímetros (mm).                           |
+| `precipitation.probability`        | `number`              | **Probabilidade de Chuva:** Chance percentual máxima de chuva ao longo do dia (0 a 100%).                                         |
+| `sunrise`                          | `string`              | **Nascer do Sol:** Horário previsto para o nascer do sol em formato ISO-8601 (`YYYY-MM-DDTHH:mm`).                                |
+| `sunset`                           | `string`              | **Pôr do Sol:** Horário previsto para o pôr do sol em formato ISO-8601 (`YYYY-MM-DDTHH:mm`).                                      |
+| `attribution`                      | `string`              | **Atribuição Legal:** Texto obrigatório creditando o uso dos dados à Open-Meteo sob licença internacional CC BY 4.0.              |
+| `PORT`                             | `number`              | **Porta do Servidor:** Porta TCP em que a API Express escuta as requisições (padrão: 3000).                                       |
+| `MONGODB_URI`                      | `string`              | **URI de Conexão com MongoDB:** String de conexão com o banco de dados operacional da aplicação.                                  |
+| `MONGODB_DB`                       | `string`              | **Nome do Banco Operacional:** Identificador da base de dados principal (`airdesafio`).                                           |
+| `TEST_MONGODB_URI`                 | `string`              | **URI do Banco de Testes:** String de conexão exclusiva para os testes de integração com MongoDB, isolada da base operacional.    |
+| `OPEN_METEO_BASE_URL`              | `string`              | **URL Base do Provedor de Clima:** Endereço da API pública da Open-Meteo (`https://api.open-meteo.com/v1`).                       |
+| `WEATHER_CACHE_TTL_SECONDS`        | `number`              | **Tempo de Vida do Cache (TTL):** Período de validade da previsão do tempo em segundos (padrão: 3600 segundos = 1 hora).          |
+| `DUPLICATE_RADIUS_METERS`          | `number`              | **Raio de Duplicidade:** Distância máxima em metros para identificar locais concorrentes da mesma categoria (padrão: 100 metros). |
+
+---
+
+### Dicionário de Categorias e Ambientes (RN-01)
+
+| Código em Inglês   | Tradução em Português   | Ambientes Permitidos | Descrição de Uso                                                 |
+| :----------------- | :---------------------- | :------------------- | :--------------------------------------------------------------- |
+| `trail`            | Trilha                  | `nature`             | Percursos a pé por mata, serra ou montanha.                      |
+| `waterfall`        | Cachoeira               | `nature`             | Quedas d'água naturais para banho e contemplação.                |
+| `peak`             | Pico / Cume             | `nature`             | Pontos culminantes e topos de montanha.                          |
+| `camp_site`        | Camping                 | `nature`             | Áreas designadas para acampamento ao ar livre.                   |
+| `viewpoint`        | Mirante                 | `nature` ou `urban`  | Locais elevados com vista panorâmica ampla da paisagem.          |
+| `beach`            | Praia                   | `nature` ou `urban`  | Faixas de areia litorâneas ou fluviais.                          |
+| `nature_reserve`   | Reserva Biológica / APA | `nature` ou `urban`  | Áreas de preservação ambiental protegidas.                       |
+| `lake`             | Lago / Lagoa            | `nature` ou `urban`  | Corpos de água doce cercados por terra.                          |
+| `park`             | Parque                  | `urban`              | Parques públicos arborizados em centros urbanos.                 |
+| `botanical_garden` | Jardim Botânico         | `urban`              | Jardins dedicados ao cultivo e preservação de espécies vegetais. |
+
+---
+
+## Mapeamento de Arquitetura e Dicionário de Termos do Backend
+
+### Guia de Consulta da Documentação
+
+Para navegar com clareza pelo projeto, utilize as fontes de informação conforme a sua necessidade:
+
+1. **Documentação Funcional da API (Swagger UI):** Acesse [http://localhost:3000/api/docs](http://localhost:3000/api/docs) para visualizar os contratos REST interativos, schemas OpenAPI 3.1, códigos de resposta HTTP (200, 201, 204, 400, 404, 409, 422, 502) e executar testes diretamente pelo navegador.
+2. **Mapeamento Técnico e Arquitetural (Tabelas abaixo):** Conforme a **Regra 5 do edital oficial** (_"Manter identificadores, caminhos, contratos, variáveis de ambiente, código e testes em inglês; documentação funcional pode ser em português"_), o código-fonte permanece em inglês, e as tabelas abaixo fornecem o **dicionário de tradução e responsabilidade de cada arquivo e variável em português autoexplicativo**.
+
+---
+
+### Mapeamento de Arquivos do Backend
+
+| Caminho do Arquivo                                                  | Componente / Papel                     | Responsabilidade em Português Autoexplicativo                                                                                                                                           |
+| :------------------------------------------------------------------ | :------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server.ts`                                                     | Servidor HTTP Principal                | Inicializa o servidor Express na porta configurada (`PORT`), escuta requisições e gerencia o desligamento gracioso (_graceful shutdown_) desconectando o banco com segurança.           |
+| `src/app.ts`                                                        | Configuração da Aplicação              | Registra middlewares globais (JSON body parser, Swagger UI), rotas da API e o middleware global de tratamento de exceções.                                                              |
+| `src/config/env.ts`                                                 | Validador de Variáveis de Ambiente     | Valida estritamente via Zod as variáveis do arquivo `.env` e exporta um objeto tipado com acesso sob demanda (_lazy proxy_).                                                            |
+| `src/shared/database/mongoClient.ts`                                | Conexão com o Banco de Dados           | Implementa padrão Singleton para o cliente oficial do MongoDB (`MongoClient`), gerenciando conexão e fechamento seguro da sessão.                                                       |
+| `src/shared/database/seed.ts`                                       | Carga Inicial de Demonstração          | Popula o banco com 10 locais de demonstração abrangendo todas as categorias de forma não-destrutiva (preserva dados existentes e suporta `--clean`).                                    |
+| `src/shared/errors/AppError.ts`                                     | Hierarquia Tipada de Erros             | Classes de erro da aplicação mapeadas para códigos HTTP: `BadRequestError` (400), `NotFoundError` (404), `ConflictError` (409), `ValidationError` (422) e `ExternalServiceError` (502). |
+| `src/shared/middlewares/errorHandler.ts`                            | Interceptador Global de Erros          | Middleware final do Express que captura qualquer falha, formata erros do Zod e erros de domínio, retornando respostas JSON limpas sem expor dados internos em produção.                 |
+| `src/modules/places/domain/Place.ts`                                | Entidades e Tipos de Domínio de Locais | Define as categorias permitidas, ambientes, GeoJSON `Point`, matriz de compatibilidade e o modelo do documento `PlaceDocument`.                                                         |
+| `src/modules/places/application/ports/PlaceRepository.ts`           | Contrato do Repositório (Porta DIP)    | Interface abstrata que define os métodos de acesso a dados (`create`, `findById`, `findAll`, `findNearby`, `update`, `delete`), isolando o domínio do banco.                            |
+| `src/modules/places/application/CreatePlaceUseCase.ts`              | Caso de Uso: Cadastrar Local           | Executa as regras **RN-01** (validação de compatibilidade categoria ↔ ambiente) e **RN-03** (bloqueio determinístico de duplicatas a até 100 metros).                                   |
+| `src/modules/places/application/GetPlaceByIdUseCase.ts`             | Caso de Uso: Consultar Local por ID    | Executa a regra **RN-02** para busca individual de um local, lançando `NotFoundError` caso o ID não exista no banco.                                                                    |
+| `src/modules/places/application/ListPlacesUseCase.ts`               | Caso de Uso: Listar Locais             | Executa a regra **RN-02** para listagem pública paginada com metadados (`page`, `limit`, `total`, `totalPages`) e filtros opcionais por categoria e ambiente.                           |
+| `src/modules/places/application/UpdatePlaceUseCase.ts`              | Caso de Uso: Editar Local              | Executa a **RN-04** (validação dos campos editados) e a **RN-05** (limite de 1 edição por dia em fuso UTC com garantia atômica sob concorrência).                                       |
+| `src/modules/places/application/DeletePlaceUseCase.ts`              | Caso de Uso: Excluir Local             | Executa a regra **RN-06** para remoção física definitiva (_hard delete_) do documento no MongoDB.                                                                                       |
+| `src/modules/places/infrastructure/MongoPlaceRepository.ts`         | Repositório MongoDB de Locais          | Implementa a interface do repositório utilizando o driver oficial do MongoDB, criando o índice geoespacial `2dsphere` e executando buscas com `$geoWithin` e `$centerSphere`.           |
+| `src/modules/places/presentation/PlaceController.ts`                | Controlador HTTP de Locais             | Camada de transporte Express: recebe requisições HTTP, valida payloads com Zod, aciona os Casos de Uso e retorna os códigos de status adequados (200, 201, 204).                        |
+| `src/modules/places/presentation/placesRouter.ts`                   | Roteador e Raiz de Composição          | Instancia e conecta todas as dependências do módulo de locais e clima (Injeção de Dependências) e associa as rotas aos métodos dos controladores.                                       |
+| `src/modules/places/presentation/schemas/PlaceSchemas.ts`           | Esquemas Zod de Validação de Entrada   | Schemas de validação em tempo de execução para cadastro (`POST`), edição (`PATCH`, exigindo `lat` e `lon` em conjunto) e listagem (`GET`).                                              |
+| `src/modules/weather/domain/Weather.ts`                             | Entidades e Tipos Meteorológicos       | Interfaces que representam os dados de previsão do tempo: `WeatherForecast`, `TemperatureInfo` e `PrecipitationInfo`.                                                                   |
+| `src/modules/weather/application/ports/WeatherPorts.ts`             | Contratos Meteorológicos (Portas DIP)  | Interfaces abstratas `WeatherService` (consulta ao provedor externo) e `WeatherCacheRepository` (persistência do cache).                                                                |
+| `src/modules/weather/application/GetWeatherForecastUseCase.ts`      | Caso de Uso: Previsão do Tempo         | Executa a regra **RN-07**: consulta em cache por coordenadas arredondadas a 2 casas, fallback para o provedor externo e tolerância a falhas.                                            |
+| `src/modules/weather/infrastructure/MongoWeatherCacheRepository.ts` | Repositório de Cache no MongoDB        | Implementa o cache na coleção `weather_cache` com índice de expiração automática TTL de 3600 segundos (1 hora).                                                                         |
+| `src/modules/weather/infrastructure/OpenMeteoService.ts`            | Cliente da API Open-Meteo              | Consulta a API pública do Open-Meteo Forecast com validação estrita via Zod (`OpenMeteoDailyResponseSchema`), sem fallbacks artificiais e com atribuição CC BY 4.0.                     |
+| `src/modules/weather/presentation/WeatherController.ts`             | Controlador HTTP de Previsão           | Trata a rota `GET /places/:id/weather`, obtendo as coordenadas do local e retornando a previsão agregada.                                                                               |
+| `src/docs/openapi.ts`                                               | Especificação OpenAPI 3.1              | Documento completo da especificação dos contratos REST disponibilizado no Swagger UI.                                                                                                   |
+
+---
+
+### Dicionário de Variáveis, Entidades e Campos
+
+| Termo em Inglês (Código)           | Tipo de Dado          | Tradução e Significado Autoexplicativo em Português                                                                               |
+| :--------------------------------- | :-------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `id` / `_id`                       | `ObjectId` / `string` | **Identificador Único:** Código identificador imutável gerado automaticamente pelo MongoDB para cada local cadastrado.            |
+| `name`                             | `string`              | **Nome do Local:** Nome oficial ou popular do local (mínimo 3, máximo 100 caracteres).                                            |
+| `shortDescription` / `description` | `string`              | **Descrição Curta:** Texto descritivo destacando os atrativos naturais ou urbanos (mínimo 10, máximo 500 caracteres).             |
+| `category`                         | `PlaceCategory`       | **Categoria do Local:** Tipo de ambiente/atividade (ex.: trilha, parque, mirante, cachoeira).                                     |
+| `environment`                      | `PlaceEnvironment`    | **Classificação Ambiental:** Classificação do local em `nature` (natureza) ou `urban` (urbano).                                   |
+| `lat`                              | `number`              | **Latitude Geográfica:** Coordenada angular de posição norte-sul (-90 a 90).                                                      |
+| `lon`                              | `number`              | **Longitude Geográfica:** Coordenada angular de posição leste-oeste (-180 a 180).                                                 |
+| `location`                         | `GeoJsonPoint`        | **Objeto Geoespacial:** Formato oficial GeoJSON `Point` com a ordem obrigatória `[longitude, latitude]`, indexado com `2dsphere`. |
+| `tags`                             | `string[]`            | **Etiquetas Temáticas:** Palavras-chave opcionais para categorização e busca rápida.                                              |
+| `lastEditedAt`                     | `Date`                | **Data da Última Edição:** Carimbo de data/hora em fuso **UTC** da edição mais recente (usado para garantir o limite da RN-05).   |
+| `createdAt`                        | `Date`                | **Data de Criação:** Carimbo de data/hora em que o local foi registrado originalmente.                                            |
+| `updatedAt`                        | `Date`                | **Data de Atualização:** Carimbo de data/hora da última alteração de qualquer campo do documento.                                 |
+| `page`                             | `number`              | **Número da Página:** Índice da página atual na paginação da listagem pública (padrão: 1).                                        |
+| `limit`                            | `number`              | **Limite por Página:** Quantidade máxima de registros retornados por página (padrão: 20, máximo: 100).                            |
+| `total`                            | `number`              | **Total de Registros:** Contagem total de locais existentes no banco de dados que atendem aos filtros aplicados.                  |
+| `totalPages`                       | `number`              | **Total de Páginas:** Quantidade total de páginas disponíveis calculada com base no total e no limite.                            |
+| `temperature.max`                  | `number`              | **Temperatura Máxima:** Pico de temperatura previsto para o dia em graus Celsius (°C).                                            |
+| `temperature.min`                  | `number`              | **Temperatura Mínima:** Menor temperatura prevista para o dia em graus Celsius (°C).                                              |
+| `precipitation.sum`                | `number`              | **Volume de Chuva:** Quantidade total de precipitação acumulada prevista para o dia em milímetros (mm).                           |
+| `precipitation.probability`        | `number`              | **Probabilidade de Chuva:** Chance percentual máxima de chuva ao longo do dia (0 a 100%).                                         |
+| `sunrise`                          | `string`              | **Nascer do Sol:** Horário previsto para o nascer do sol em formato ISO-8601 (`YYYY-MM-DDTHH:mm`).                                |
+| `sunset`                           | `string`              | **Pôr do Sol:** Horário previsto para o pôr do sol em formato ISO-8601 (`YYYY-MM-DDTHH:mm`).                                      |
+| `attribution`                      | `string`              | **Atribuição Legal:** Texto obrigatório creditando o uso dos dados à Open-Meteo sob licença internacional CC BY 4.0.              |
+| `PORT`                             | `number`              | **Porta do Servidor:** Porta TCP em que a API Express escuta as requisições (padrão: 3000).                                       |
+| `MONGODB_URI`                      | `string`              | **URI de Conexão com MongoDB:** String de conexão com o banco de dados operacional da aplicação.                                  |
+| `MONGODB_DB`                       | `string`              | **Nome do Banco Operacional:** Identificador da base de dados principal (`airdesafio`).                                           |
+| `TEST_MONGODB_URI`                 | `string`              | **URI do Banco de Testes:** String de conexão exclusiva para os testes de integração com MongoDB, isolada da base operacional.    |
+| `OPEN_METEO_BASE_URL`              | `string`              | **URL Base do Provedor de Clima:** Endereço da API pública da Open-Meteo (`https://api.open-meteo.com/v1`).                       |
+| `WEATHER_CACHE_TTL_SECONDS`        | `number`              | **Tempo de Vida do Cache (TTL):** Período de validade da previsão do tempo em segundos (padrão: 3600 segundos = 1 hora).          |
+| `DUPLICATE_RADIUS_METERS`          | `number`              | **Raio de Duplicidade:** Distância máxima em metros para identificar locais concorrentes da mesma categoria (padrão: 100 metros). |
+
+---
+
+### Dicionário de Categorias e Ambientes (RN-01)
+
+| Código em Inglês   | Tradução em Português   | Ambientes Permitidos | Descrição de Uso                                                 |
+| :----------------- | :---------------------- | :------------------- | :--------------------------------------------------------------- |
+| `trail`            | Trilha                  | `nature`             | Percursos a pé por mata, serra ou montanha.                      |
+| `waterfall`        | Cachoeira               | `nature`             | Quedas d'água naturais para banho e contemplação.                |
+| `peak`             | Pico / Cume             | `nature`             | Pontos culminantes e topos de montanha.                          |
+| `camp_site`        | Camping                 | `nature`             | Áreas designadas para acampamento ao ar livre.                   |
+| `viewpoint`        | Mirante                 | `nature` ou `urban`  | Locais elevados com vista panorâmica ampla da paisagem.          |
+| `beach`            | Praia                   | `nature` ou `urban`  | Faixas de areia litorâneas ou fluviais.                          |
+| `nature_reserve`   | Reserva Biológica / APA | `nature` ou `urban`  | Áreas de preservação ambiental protegidas.                       |
+| `lake`             | Lago / Lagoa            | `nature` ou `urban`  | Corpos de água doce cercados por terra.                          |
+| `park`             | Parque                  | `urban`              | Parques públicos arborizados em centros urbanos.                 |
+| `botanical_garden` | Jardim Botânico         | `urban`              | Jardins dedicados ao cultivo e preservação de espécies vegetais. |
+
+---
+
 ## Coleção de Testes no Postman
 
 Para facilitar a validação imediata de todo o ciclo de vida da API, uma coleção nativa do Postman está incluída na raiz do projeto:
@@ -222,6 +422,109 @@ Para facilitar a validação imediata de todo o ciclo de vida da API, uma coleç
 |  6  | Tentar Segunda Edição no Mesmo Dia    | `PATCH /places/:id`                         | `400 Bad Request` (RN-05) |
 |  7  | Consultar Previsão do Tempo           | `GET /places/:id/weather`                   |     `200 OK` (RN-07)      |
 |  8  | Excluir Local Definitivamente         | `DELETE /places/:id`                        | `204 No Content` (RN-06)  |
+
+> [!TIP]
+> **Fluxo automatizado e variáveis na coleção:**
+>
+> - Ao executar a requisição **1. Cadastrar Local**, o script de teste do Postman captura o `id` retornado e atualiza automaticamente a variável de coleção `{{placeId}}`.
+> - As requisições seguintes (4 a 8) consomem `{{placeId}}` de forma encadeada. Caso queira testar com outro local, a requisição **3. Listar Locais** também sincroniza `{{placeId}}` com o primeiro local retornado.
+> - **Respostas esperadas do fluxo:**
+>   - A requisição **2** valida a **RN-03** e **deve** retornar `409 Conflict` (comprovando a prevenção de duplicidade).
+>   - A requisição **6** valida a **RN-05** e **deve** retornar `400 Bad Request` (comprovando o bloqueio de mais de 1 edição no mesmo dia UTC).
+
+---
+
+## Evidências Visuais dos Testes no Insomnia
+
+Abaixo estão registradas as evidências reais de execução no **Insomnia**, comprovando o ciclo de vida completo da API e a validação funcional de todas as regras de negócio do edital (**RN-01 a RN-07**):
+
+|   #   | Regra / Operação                     | Método & Rota             |    Status HTTP    | Resumo da Validação                                                             |
+| :---: | :----------------------------------- | :------------------------ | :---------------: | :------------------------------------------------------------------------------ |
+| **0** | **Health Check**                     | `GET /health`             |     `200 OK`      | Verificação de integridade do serviço HTTP sem dependências bloqueantes.        |
+| **1** | **RN-01: Cadastro de Local**         | `POST /places`            |   `201 Created`   | Criação com persistência geoespacial GeoJSON `Point` e índice `2dsphere`.       |
+| **2** | **RN-03: Prevenção de Duplicidade**  | `POST /places`            |  `409 Conflict`   | Bloqueio determinístico por proximidade (≤ 100m) e similaridade de nome.        |
+| **3** | **RN-02: Listagem Pública**          | `GET /places`             |     `200 OK`      | Consulta paginada (`page`, `limit`) com filtros por categoria e ambiente.       |
+| **4** | **RN-02: Consulta por ID**           | `GET /places/:id`         |     `200 OK`      | Retorno da ficha completa do local recém-cadastrado via identificador único.    |
+| **5** | **RN-04: Edição de Local (1ª vez)**  | `PATCH /places/:id`       |     `200 OK`      | Atualização atômica de campos permitidos mantendo o identificador imutável.     |
+| **6** | **RN-05: Limite Diário (2ª Edição)** | `PATCH /places/:id`       | `400 Bad Request` | Bloqueio por limite temporal: no máximo 1 edição por dia no fuso universal UTC. |
+| **7** | **RN-07: Previsão do Tempo**         | `GET /places/:id/weather` |     `200 OK`      | Integração em tempo real com Open-Meteo, cache TTL e atribuição CC BY 4.0.      |
+| **8** | **RN-06: Exclusão Definitiva**       | `DELETE /places/:id`      | `204 No Content`  | Remoção física definitiva (_hard delete_) do documento no MongoDB.              |
+
+---
+
+### Galeria Detalhada das Capturas
+
+<details>
+<summary><b>0. Health Check — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Validação de disponibilidade do serviço HTTP.
+
+![00. Health Check](docs/insomnia/00-health-check.jpeg)
+</details>
+
+<details>
+<summary><b>1. Cadastrar Local (RN-01) — <code>201 Created</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Criação do local com persistência no MongoDB, coordenadas GeoJSON e índice geoespacial.
+
+![01. Cadastrar Local](docs/insomnia/01-cadastrar-local-rn01.jpeg)
+</details>
+
+<details>
+<summary><b>2. Tentar Cadastrar Duplicata Próxima (RN-03) — <code>409 Conflict</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Bloqueio determinístico de duplicata a menos de 100 metros com nome similar na mesma categoria.
+
+![02. Tentar Cadastrar Duplicata Próxima](docs/insomnia/02-tentar-duplicata-rn03.jpeg)
+</details>
+
+<details>
+<summary><b>3. Listar Locais com Paginação e Filtros (RN-02) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Listagem pública com suporte a filtros de categoria, ambiente e paginação.
+
+![03. Listar Locais com Paginação e Filtros](docs/insomnia/03-listar-locais-rn02.jpeg)
+</details>
+
+<details>
+<summary><b>4. Consultar Ficha do Local por ID (RN-02) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Consulta completa do local utilizando o ID gerado pelo MongoDB.
+
+![04. Consultar Ficha do Local por ID](docs/insomnia/04-consultar-por-id-rn02.jpeg)
+</details>
+
+<details>
+<summary><b>5. Editar Local - 1ª vez no dia (RN-04) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Edição bem-sucedida respeitando as validações da RN-01 e atualizando o carimbo `lastEditedAt`.
+
+![05. Editar Local](docs/insomnia/05-editar-local-rn04.jpeg)
+</details>
+
+<details>
+<summary><b>6. Tentar Segunda Edição no Mesmo Dia (RN-05) — <code>400 Bad Request</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Bloqueio automático de segunda edição no mesmo dia UTC com mensagem amigável em português.
+
+![06. Tentar Segunda Edição no Mesmo Dia](docs/insomnia/06-segunda-edicao-bloqueada-rn05.jpeg)
+</details>
+
+<details>
+<summary><b>7. Consultar Previsão do Tempo (RN-07) — <code>200 OK</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Previsão meteorológica obtida sob demanda via Open-Meteo Forecast, com temperaturas, precipitação, sol e atribuição CC BY 4.0.
+
+![07. Consultar Previsão do Tempo](docs/insomnia/07-consultar-previsao-tempo-rn07.jpeg)
+</details>
+
+<details>
+<summary><b>8. Excluir Local Definitivamente (RN-06) — <code>204 No Content</code></b> <i>(Clique para expandir)</i></summary>
+<br>
+Exclusão física definitiva (*hard delete*), liberando o recurso no banco de dados.
+
+![08. Excluir Local](docs/insomnia/08-excluir-local-rn06.jpeg)
+</details>
 
 ---
 

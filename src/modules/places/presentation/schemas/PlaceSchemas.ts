@@ -1,10 +1,6 @@
 import { z } from "zod";
 import { PLACE_CATEGORIES, PLACE_ENVIRONMENTS } from "../../domain/Place.js";
 
-// ---------------------------------------------------------------------------
-// Create
-// ---------------------------------------------------------------------------
-
 export const CreatePlaceSchema = z
   .object({
     name: z.string().trim().min(3).max(100),
@@ -26,10 +22,6 @@ export const CreatePlaceSchema = z
   );
 
 export type CreatePlaceBody = z.infer<typeof CreatePlaceSchema>;
-
-// ---------------------------------------------------------------------------
-// Update — all fields optional, but at least one must be present
-// ---------------------------------------------------------------------------
 
 export const UpdatePlaceSchema = z
   .object({
@@ -56,10 +48,6 @@ export const UpdatePlaceSchema = z
   );
 
 export type UpdatePlaceBody = z.infer<typeof UpdatePlaceSchema>;
-
-// ---------------------------------------------------------------------------
-// List query parameters
-// ---------------------------------------------------------------------------
 
 export const ListPlacesQuerySchema = z.object({
   category: z.enum(PLACE_CATEGORIES).optional(),

@@ -8,8 +8,8 @@ import type {
 
 export interface UpdatePlaceCondition {
   /**
-   * Atomic condition: the document will only be updated if its `lastEditedAt`
-   * is strictly earlier than this timestamp or was never set before.
+   * Condição atômica (RN-05): o documento só será atualizado se `lastEditedAt`
+   * for estritamente anterior a este timestamp ou se ainda não tiver sido definido.
    */
   notEditedSince?: Date;
 }

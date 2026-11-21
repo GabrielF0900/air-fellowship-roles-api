@@ -14,16 +14,11 @@ app.use(express.json({ limit: "1mb" }));
 
 export async function initializeApp(): Promise<void> {
   const db = await connectToDatabase();
-  // Ensure required indexes exist before traffic is accepted
   const placesRepo = new MongoPlaceRepository(db);
   await placesRepo.ensureIndexes();
   const weatherRepo = new MongoWeatherCacheRepository(db);
   await weatherRepo.ensureIndexes();
 }
-
-// ---------------------------------------------------------------------------
-// Health check
-// ---------------------------------------------------------------------------
 
 app.get("/health", (_request: Request, response: Response) => {
   response.status(200).json({
@@ -32,25 +27,13 @@ app.get("/health", (_request: Request, response: Response) => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// API Documentation (OpenAPI / Swagger UI)
-// ---------------------------------------------------------------------------
-
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 app.get("/api/docs/json", (_request: Request, response: Response) => {
   response.status(200).json(openApiSpec);
 });
 
-// ---------------------------------------------------------------------------
-// Application Routes
-// ---------------------------------------------------------------------------
-
 app.use(placesRouter);
 app.use("/api/v1", placesRouter);
-
-// ---------------------------------------------------------------------------
-// Global error handler (must be registered last)
-// ---------------------------------------------------------------------------
 
 app.use(errorHandler);
 

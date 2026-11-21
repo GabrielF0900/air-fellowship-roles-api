@@ -11,32 +11,22 @@ import { GetWeatherForecastUseCase } from "../../weather/application/GetWeatherF
 import { PlaceController } from "./PlaceController.js";
 import { WeatherController } from "../../weather/presentation/WeatherController.js";
 
-// ---------------------------------------------------------------------------
-// Composition root — wire dependencies and build router
-// ---------------------------------------------------------------------------
-
 function buildPlacesRouter(): Router {
-  // Repositories (lazy getDb)
   const placeRepository = new MongoPlaceRepository();
   const weatherCacheRepository = new MongoWeatherCacheRepository();
-
-  // Services
   const openMeteoService = new OpenMeteoService();
 
-  // Use cases — places
   const createPlaceUseCase = new CreatePlaceUseCase(placeRepository);
   const getPlaceByIdUseCase = new GetPlaceByIdUseCase(placeRepository);
   const listPlacesUseCase = new ListPlacesUseCase(placeRepository);
   const updatePlaceUseCase = new UpdatePlaceUseCase(placeRepository);
   const deletePlaceUseCase = new DeletePlaceUseCase(placeRepository);
 
-  // Use cases — weather
   const getWeatherForecastUseCase = new GetWeatherForecastUseCase(
     openMeteoService,
     weatherCacheRepository,
   );
 
-  // Controllers
   const placeController = new PlaceController(
     createPlaceUseCase,
     listPlacesUseCase,
@@ -49,7 +39,6 @@ function buildPlacesRouter(): Router {
     getWeatherForecastUseCase,
   );
 
-  // Routes
   const router = Router();
 
   router.post("/places", placeController.create);

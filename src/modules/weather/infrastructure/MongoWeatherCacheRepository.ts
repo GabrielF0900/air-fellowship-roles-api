@@ -4,10 +4,6 @@ import { env } from "../../../config/env.js";
 import type { WeatherForecast } from "../domain/Weather.js";
 import type { WeatherCacheRepository } from "../application/ports/WeatherPorts.js";
 
-// ---------------------------------------------------------------------------
-// Cache document shape
-// ---------------------------------------------------------------------------
-
 interface WeatherCacheDocument {
   _id: string; // key: "${lat.toFixed(2)}_${lon.toFixed(2)}"
   lat: number;
@@ -15,10 +11,6 @@ interface WeatherCacheDocument {
   forecast: WeatherForecast;
   createdAt: Date;
 }
-
-// ---------------------------------------------------------------------------
-// Repository
-// ---------------------------------------------------------------------------
 
 export class MongoWeatherCacheRepository implements WeatherCacheRepository {
   private _collection: Collection<WeatherCacheDocument> | null = null;
@@ -40,10 +32,6 @@ export class MongoWeatherCacheRepository implements WeatherCacheRepository {
     }
     return this._collection;
   }
-
-  // ---------------------------------------------------------------------------
-  // Public interface
-  // ---------------------------------------------------------------------------
 
   async get(lat: number, lon: number): Promise<WeatherForecast | null> {
     await this.ensureIndexes();
@@ -69,17 +57,12 @@ export class MongoWeatherCacheRepository implements WeatherCacheRepository {
     await this.collection.replaceOne({ _id: key }, doc, { upsert: true });
   }
 
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
-
   private cacheKey(lat: number, lon: number): string {
     return `${lat.toFixed(2)}_${lon.toFixed(2)}`;
   }
 
   /**
-   * Ensures the TTL index on `createdAt` exists.
-   * Throws if index creation fails, ensuring the infrastructure is verified.
+   * Garante o índice TTL sobre `createdAt` para expiração automática do cache em 1 hora.
    */
   async ensureIndexes(): Promise<void> {
     if (this.indexEnsured) return;
