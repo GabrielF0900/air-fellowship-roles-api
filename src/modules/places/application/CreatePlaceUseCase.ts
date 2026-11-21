@@ -15,8 +15,7 @@ export class CreatePlaceUseCase {
     const allowedEnvironments = categoryEnvironmentMap[input.category];
     if (!allowedEnvironments.includes(input.environment)) {
       throw new ValidationError(
-        `Environment "${input.environment}" is not compatible with category "${input.category}". ` +
-          `Allowed environments: ${allowedEnvironments.join(", ")}`,
+        `Ambiente "${input.environment}" não é compatível com a categoria "${input.category}". Ambientes permitidos: ${allowedEnvironments.join(", ")} / Environment "${input.environment}" is not compatible with category "${input.category}". Allowed environments: ${allowedEnvironments.join(", ")}`,
       );
     }
 
@@ -32,7 +31,7 @@ export class CreatePlaceUseCase {
     for (const candidate of nearby) {
       if (this.isSimilarName(input.name, candidate.name)) {
         throw new ConflictError(
-          `A similar place "${candidate.name}" already exists nearby in the same category.`,
+          `Já existe um local semelhante ("${candidate.name}") cadastrado nas proximidades nesta categoria / A similar place "${candidate.name}" already exists nearby in the same category.`,
         );
       }
     }

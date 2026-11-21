@@ -13,10 +13,12 @@ export function errorHandler(
 ): void {
   void req;
   void next;
-  console.error("[errorHandler]", error);
 
   // Erros operacionais tipados da aplicação (domínio e regras de negócio)
   if (error instanceof AppError) {
+    if (error.statusCode >= 500) {
+      console.error("[errorHandler]", error);
+    }
     res.status(error.statusCode).json({
       error: {
         code: error.code,
@@ -39,6 +41,7 @@ export function errorHandler(
   }
 
   // Erros imprevistos de infraestrutura ou runtime
+  console.error("[errorHandler] Unexpected server error:", error);
   const message =
     process.env["NODE_ENV"] !== "production" && error instanceof Error
       ? error.message

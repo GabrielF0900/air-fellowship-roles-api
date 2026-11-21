@@ -422,6 +422,24 @@ Para facilitar a validação imediata de todo o ciclo de vida da API, uma coleç
 |  7  | Consultar Previsão do Tempo           | `GET /places/:id/weather`                   |     `200 OK` (RN-07)      |
 |  8  | Excluir Local Definitivamente         | `DELETE /places/:id`                        | `204 No Content` (RN-06)  |
 
+> [!TIP]
+> **Fluxo automatizado e variáveis na coleção:**
+>
+> - Ao executar a requisição **1. Cadastrar Local**, o script de teste do Postman captura o `id` retornado e atualiza automaticamente a variável de coleção `{{placeId}}`.
+> - As requisições seguintes (4 a 8) consomem `{{placeId}}` de forma encadeada. Caso queira testar com outro local, a requisição **3. Listar Locais** também sincroniza `{{placeId}}` com o primeiro local retornado.
+> - **Respostas esperadas do fluxo:**
+>   - A requisição **2** valida a **RN-03** e **deve** retornar `409 Conflict` (comprovando a prevenção de duplicidade).
+>   - A requisição **6** valida a **RN-05** e **deve** retornar `400 Bad Request` (comprovando o bloqueio de mais de 1 edição no mesmo dia UTC).
+
+> [!TIP]
+> **Fluxo automatizado e variáveis na coleção:**
+>
+> - Ao executar a requisição **1. Cadastrar Local**, o script de teste do Postman captura o `id` retornado e atualiza automaticamente a variável de coleção `{{placeId}}`.
+> - As requisições seguintes (4 a 8) consomem `{{placeId}}` de forma encadeada. Caso queira testar com outro local, a requisição **3. Listar Locais** também sincroniza `{{placeId}}` com o primeiro local retornado.
+> - **Respostas esperadas do fluxo:**
+>   - A requisição **2** valida a **RN-03** e **deve** retornar `409 Conflict` (comprovando a prevenção de duplicidade).
+>   - A requisição **6** valida a **RN-05** e **deve** retornar `400 Bad Request` (comprovando o bloqueio de mais de 1 edição no mesmo dia UTC).
+
 ---
 
 ## Interface Visual do Banco (Mongo Express)
