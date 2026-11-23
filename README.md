@@ -450,6 +450,22 @@ Abaixo estão registradas as evidências reais de execução no **Insomnia**, co
 | **7** | **RN-07: Previsão do Tempo**         | `GET /places/:id/weather` |     `200 OK`      | Integração em tempo real com Open-Meteo, cache TTL e atribuição CC BY 4.0.      |
 | **8** | **RN-06: Exclusão Definitiva**       | `DELETE /places/:id`      | `204 No Content`  | Remoção física definitiva (_hard delete_) do documento no MongoDB.              |
 
+## Evidências Visuais dos Testes no Insomnia
+
+Abaixo estão registradas as evidências reais de execução no **Insomnia**, comprovando o ciclo de vida completo da API e a validação funcional de todas as regras de negócio do edital (**RN-01 a RN-07**):
+
+|   #   | Regra / Operação                     | Método & Rota             |    Status HTTP    | Resumo da Validação                                                             |
+| :---: | :----------------------------------- | :------------------------ | :---------------: | :------------------------------------------------------------------------------ |
+| **0** | **Health Check**                     | `GET /health`             |     `200 OK`      | Verificação de integridade do serviço HTTP sem dependências bloqueantes.        |
+| **1** | **RN-01: Cadastro de Local**         | `POST /places`            |   `201 Created`   | Criação com persistência geoespacial GeoJSON `Point` e índice `2dsphere`.       |
+| **2** | **RN-03: Prevenção de Duplicidade**  | `POST /places`            |  `409 Conflict`   | Bloqueio determinístico por proximidade (≤ 100m) e similaridade de nome.        |
+| **3** | **RN-02: Listagem Pública**          | `GET /places`             |     `200 OK`      | Consulta paginada (`page`, `limit`) com filtros por categoria e ambiente.       |
+| **4** | **RN-02: Consulta por ID**           | `GET /places/:id`         |     `200 OK`      | Retorno da ficha completa do local recém-cadastrado via identificador único.    |
+| **5** | **RN-04: Edição de Local (1ª vez)**  | `PATCH /places/:id`       |     `200 OK`      | Atualização atômica de campos permitidos mantendo o identificador imutável.     |
+| **6** | **RN-05: Limite Diário (2ª Edição)** | `PATCH /places/:id`       | `400 Bad Request` | Bloqueio por limite temporal: no máximo 1 edição por dia no fuso universal UTC. |
+| **7** | **RN-07: Previsão do Tempo**         | `GET /places/:id/weather` |     `200 OK`      | Integração em tempo real com Open-Meteo, cache TTL e atribuição CC BY 4.0.      |
+| **8** | **RN-06: Exclusão Definitiva**       | `DELETE /places/:id`      | `204 No Content`  | Remoção física definitiva (_hard delete_) do documento no MongoDB.              |
+
 ---
 
 ### Galeria Detalhada das Capturas
@@ -860,11 +876,57 @@ O repositório possui uma pipeline de Integração Contínua configurada no GitH
 
 ## Proposta de Arquitetura em Nuvem (AWS)
 
-Para a evolução do projeto em escala de produção com alta disponibilidade e resiliência:
+Para a evolução do projeto em escala de produção com alta disponibilidade, segurança em camadas, escalabilidade elástica e resiliência operacional, foi concebida a seguinte arquitetura em nuvem na **Amazon Web Services (AWS)** integrada ao **MongoDB Atlas**:
 
-- **DNS & CDN:** Amazon Route 53 com certificado SSL no AWS Certificate Manager (ACM) e distribuição via Amazon CloudFront.
-- **Roteamento & Balanceamento:** Application Load Balancer (ALB) com regras de rate limiting e terminação TLS.
-- **Camada de Computação:** Amazon Elastic Container Service (ECS) gerenciado via **AWS Fargate** (autoscaling horizontal de containers sem gerenciamento de servidores).
-- **Banco de Dados:** **MongoDB Atlas** integrado via AWS PrivateLink em topologia Multi-AZ com réplicas e backups automatizados.
-- **Segredos e Configurações:** AWS Systems Manager Parameter Store / AWS Secrets Manager para credenciais e chaves.
-- **Observabilidade:** Amazon CloudWatch para métricas de latência, taxa de erros HTTP e agregação de logs estruturados.
+![Rolês API — Arquitetura Proposta em Nuvem (AWS)](docs/arquitetura/arquitetura-aws.png)
+
+### Detalhamento dos Componentes e Fluxo da Arquitetura
+
+#### 1. Entrada, Borda e Distribuição Global
+
+- **Clientes e Usuários:** Aplicações web (navegador) e clientes mobile consomem a API de forma uniforme via HTTPS.
+- **Amazon Route 53 (DNS):** Gerencia a resolução de nomes de domínio com alta disponibilidade, roteamento de baixa latência e suporte a failover global de saúde.
+- **Amazon CloudFront (CDN):** Distribui o tráfego em pontos de presença globais (_edge locations_), realizando cache de rotas públicas de leitura (como a listagem e detalhes de locais) e acelerando o tráfego estático e dinâmico.
+- **AWS WAF (Web Application Firewall):** Camada de proteção na borda contra ataques comuns da web (OWASP Top 10), mitigação de tráfego de bots maliciosos e regras de _rate limiting_ para proteger a API contra abusos e negação de serviço (DDoS).
+- **AWS Certificate Manager (ACM):** Emissão e renovação automática de certificados SSL/TLS gerenciados para garantir tráfego criptografado fim a fim (HTTPS obrigatório).
+
+#### 2. Roteamento e Balanceamento de Carga
+
+- **Application Load Balancer (ALB):** Ponto único de entrada na **VPC** (Virtual Private Cloud). Recebe as requisições autenticadas da camada de borda, realiza a terminação TLS e distribui o tráfego de forma inteligente e balanceada entre as instâncias da aplicação distribuídas pelas Zonas de Disponibilidade, aplicando verificações contínuas de integridade (_health checks_ no endpoint `/health`).
+
+#### 3. Computação Serverless Conteinerizada (VPC Privada & Multi-AZ)
+
+- **VPC com Sub-redes Privadas:** A aplicação roda totalmente isolada da internet pública em sub-redes privadas distribuídas em múltiplas Zonas de Disponibilidade (**AZ A** e **AZ B**).
+- **Amazon ECS com AWS Fargate:** Os containers Docker da aplicação são executados em modelo serverless gerenciado (_Fargate_), eliminando a sobrecarga de gerenciamento, patches de sistema operacional ou provisionamento de servidores EC2.
+- **Auto Scaling Horizontal:** Políticas de escalabilidade automática ajustam dinamicamente a quantidade de tarefas Fargate em execução com base no consumo de CPU, memória ou volume de requisições concorrentes, garantindo resposta rápida a picos de tráfego e otimização de custos em períodos de baixa demanda.
+
+#### 4. Camada de Dados Isolada e Resiliente (MongoDB Atlas via AWS PrivateLink)
+
+- **AWS PrivateLink:** Conexão privada e dedicada entre a VPC da AWS e o cluster do MongoDB Atlas. O tráfego de banco de dados trafega exclusivamente pela rede interna da AWS, nunca sendo exposto à internet pública.
+- **MongoDB Atlas Multi-AZ:** Cluster gerenciado configurado com réplicas distribuídas em múltiplas zonas:
+  - **Nó Primário:** Responsável por operações atômicas de escrita e leituras consistentes.
+  - **Réplicas Secundárias:** Garantem alta disponibilidade com failover automático e replicação de dados em tempo real.
+  - Suporte nativo completo para indexação geoespacial **`2dsphere`** (GeoJSON) e índice de expiração automática **TTL** para cache da previsão meteorológica.
+  - Backups contínuos automatizados com _Point-in-Time Recovery_ (PITR).
+
+#### 5. Segurança, Gestão de Segredos e Conformidade
+
+- **AWS Secrets Manager & Parameter Store:** Armazenamento seguro, centralizado e criptografado em repouso (AWS KMS) para credenciais sensíveis (URI do MongoDB, tokens e chaves de integração externa).
+- **IAM Roles com Menor Privilégio:** As tarefas do ECS utilizam perfis de execução com permissões estritas para acesso aos segredos e injeção como variáveis de ambiente em tempo de inicialização, sem nenhum segredo versionado no código-fonte.
+
+#### 6. Observabilidade e Telemetria de Produção
+
+- **Amazon CloudWatch:**
+  - **Métricas e Alarmes:** Coleta de métricas operacionais chave (latência p95/p99, vazão de requisições, contagem de erros HTTP 4xx/5xx, consumo de CPU/RAM) com alarmes para detecção preditiva de incidentes.
+  - **CloudWatch Logs:** Agregação centralizada de logs estruturados em formato JSON gerados pelas tarefas da aplicação.
+  - **Container Insights:** Visibilidade detalhada da performance e ciclo de vida dos containers ECS.
+
+---
+
+### Principais Benefícios da Solução
+
+- 🛡️ **Alta Disponibilidade Real:** Arquitetura ativa/ativa distribuída em múltiplas Zonas de Disponibilidade (Multi-AZ) sem ponto único de falha (_Single Point of Failure_).
+- 🔒 **Segurança em Profundidade:** Defesa na borda com AWS WAF, isolamento em sub-redes privadas e comunicação de dados via AWS PrivateLink.
+- 📈 **Escalabilidade Elástica:** Capacidade de escalar de poucas tarefas a dezenas de instâncias automaticamente em resposta à demanda da rede social.
+- 📊 **Observabilidade Completa:** Rastreabilidade e monitoramento em tempo real com métricas e logs centralizados.
+- 💰 **Eficiência de Custos:** Modelo serverless _pay-as-you-go_, onde os recursos computacionais são consumidos e cobrados estritamente pelo uso real.
